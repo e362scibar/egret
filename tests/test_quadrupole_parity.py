@@ -161,6 +161,31 @@ print("Case 1 passed: constructor parity, attributes, k1 setter, and copy indepe
 
 # %% [markdown]
 # ## Case 2: transfer matrix parity and analytic form (focusing, defocusing, and drift)
+#
+# Let $L$ be the length, $k_1$ the normalized gradient, $\kappa = \sqrt{|k_1|}$, and $\psi = \kappa L$.
+# With $\delta = 0$ and no tilt, the $4 \times 4$ transfer matrix acts on $(x, x', y, y')$ and is block-diagonal:
+#
+# $$
+# M = \begin{pmatrix} M_x & 0 \\ 0 & M_y \end{pmatrix}
+# $$
+#
+# For $k_1 > 0$ (focusing in $x$, defocusing in $y$):
+#
+# $$
+# M_x = \begin{pmatrix} \cos\psi & \dfrac{\sin\psi}{\kappa} \\ -\kappa \sin\psi & \cos\psi \end{pmatrix},
+# \qquad
+# M_y = \begin{pmatrix} \cosh\psi & \dfrac{\sinh\psi}{\kappa} \\ \kappa \sinh\psi & \cosh\psi \end{pmatrix}
+# $$
+#
+# For $k_1 < 0$ (defocusing in $x$, focusing in $y$), the two planes swap roles:
+#
+# $$
+# M_x = \begin{pmatrix} \cosh\psi & \dfrac{\sinh\psi}{\kappa} \\ \kappa \sinh\psi & \cosh\psi \end{pmatrix},
+# \qquad
+# M_y = \begin{pmatrix} \cos\psi & \dfrac{\sin\psi}{\kappa} \\ -\kappa \sin\psi & \cos\psi \end{pmatrix}
+# $$
+#
+# For $k_1 = 0$ the element is a drift, $M_x = M_y = \begin{pmatrix} 1 & L \\ 0 & 1 \end{pmatrix}$.
 
 # %%
 for k1 in (K1, -K1, 0.0):
@@ -179,6 +204,12 @@ print("Case 2 passed: transfer matrix parity, analytic form, and integration met
 
 # %% [markdown]
 # ## Case 3: momentum dependence, `k1 / (1 + delta)`
+#
+# Replacing $k_1$ by $k_1/(1+\delta)$ in the matrix of Case 2:
+# $$
+# M(\delta) = M\left(L,\ \frac{k_1}{1+\delta}\right)
+# $$
+# where $M(L, k)$ denotes the Case 2 matrix with length $L$ and gradient $k$.
 
 # %%
 for delta in (1.0e-3, -2.0e-3):
@@ -192,6 +223,31 @@ print("Case 3 passed: momentum-dependent focusing matches k1 / (1 + delta)")
 
 # %% [markdown]
 # ## Case 4: tilt convention (tilt = pi is the identity; tilt = pi/2 swaps the planes)
+#
+# Let $\theta$ be the `tilt`, $c = \cos\theta$, $s = \sin\theta$, and let $M_0 = \mathrm{diag}(M_x, M_y)$
+# be the untilted matrix from Case 2 (for the same $k_1$). The rotation matrix in $(x, x', y, y')$ is
+#
+# $$
+# R(\theta) = \begin{pmatrix} c\,I_2 & s\,I_2 \\ -s\,I_2 & c\,I_2 \end{pmatrix},
+# $$
+#
+# and the tilted transfer matrix is
+#
+# $$
+# M(\theta) = R(\theta)^{\mathsf{T}} \, M_0 \, R(\theta).
+# $$
+#
+# Expanded in $2 \times 2$ blocks:
+#
+# $$
+# M(\theta) = \begin{pmatrix} c^2 M_x + s^2 M_y & cs\,(M_x - M_y) \\ cs\,(M_x - M_y) & s^2 M_x + c^2 M_y \end{pmatrix}
+# $$
+#
+# Checks against the convention:
+# - $\theta = 0$: $R = I$, so the rotation is skipped and $M = M_0$.
+# - $\theta = \pi$: $c = -1$, $s = 0$, so $M = M_0$ (identity).
+# - $\theta = \pi/2$: $c = 0$, $s = 1$, so $M = \mathrm{diag}(M_y, M_x)$, which is the $-k_1$ matrix.
+# - $\theta = \pi/4$: $c = s = 1/\sqrt{2}$, so the off-diagonal blocks become $\tfrac{1}{2}(M_x - M_y)$ (skew quadrupole).
 
 # %%
 for module in (pyegret, cppegret):
@@ -208,6 +264,12 @@ print("Case 4 passed: tilt pi is the identity, tilt pi/2 swaps the planes, and s
 
 # %% [markdown]
 # ## Case 5: transfer matrix array parity along the element (N-first layout)
+#
+# The transfer matrix at a position $s \in [0, L]$ inside the element has the form of Case 2 with $L$ replaced by $s$:
+# $$
+# M(s) = M(s,\, k_1), \qquad \psi(s) = \sqrt{|k_1|}\, s
+# $$
+# At $s = L$ this reduces to the matrix of Case 2.
 
 # %%
 py_arr, py_s = make_quad(pyegret).transfer_matrix_array(ds=0.125, endpoint=True)
@@ -223,6 +285,12 @@ print("Case 5 passed: transfer matrix array parity and partial-length analytic f
 
 # %% [markdown]
 # ## Case 6: coordinate transfer parity, analytic map, and offsets
+#
+# With the element offset $o = (d_x, 0, d_y, 0)^{\mathsf{T}}$, where $d_x$ and $d_y$ are `dx` and `dy`, the coordinate map is
+# $$
+# z_{\mathrm{out}} = M\,(z_{\mathrm{in}} - o) + o
+# $$
+# The offset is removed, the centred map is applied, and the offset is restored. Without offsets, $o = 0$.
 
 # %%
 offset = np.array([DX, 0.0, DY, 0.0])
@@ -246,6 +314,31 @@ print("Case 6 passed: coordinate transfer parity and offset map")
 
 # %% [markdown]
 # ## Case 7: envelope and dispersion transfer parity
+#
+# Covariance (envelope) and dispersion transfer:
+# $$
+# \Sigma_{\mathrm{out}} = M\,\Sigma_{\mathrm{in}}\,M^{\mathsf{T}}, \qquad
+# \eta_{\mathrm{out}} = M\,\eta_{\mathrm{in}} + \frac{\partial M}{\partial \delta}\, z_{\mathrm{in}}
+# $$
+# Because $M$ depends on $\delta$ through $k_1/(1+\delta)$,
+# $$
+# \frac{\partial M}{\partial \delta}\bigg|_{\delta = 0} = -k_1\, \frac{\partial M}{\partial k_1}
+# $$
+# The second term of $\eta_{\mathrm{out}}$ is the chromatic contribution. The test evaluates it by a central finite difference in $\delta$.
+#
+# The quadrupole's own dispersion term is computed by `_dispersion_vector`. With $k = k_1/(1+\delta)$, $\kappa = \sqrt{|k|}$, and $\psi = \kappa L$, the blocks are
+# $$
+# M_f = \frac{1}{2}\begin{pmatrix} L\kappa\sin\psi & \dfrac{\sin\psi}{\kappa} - L\cos\psi \\ \kappa\,(L\kappa\cos\psi + \sin\psi) & L\kappa\sin\psi \end{pmatrix}, \qquad
+# M_d = \frac{1}{2}\begin{pmatrix} -L\kappa\sinh\psi & \dfrac{\sinh\psi}{\kappa} - L\cosh\psi \\ -\kappa\,(L\kappa\cosh\psi + \sinh\psi) & -L\kappa\sinh\psi \end{pmatrix}
+# $$
+# and the dispersion vector of the quadrupole is
+# $$
+# \eta_{\mathrm{quad}}(z) = \frac{1}{1+\delta}\begin{pmatrix} M_f & 0 \\ 0 & M_d \end{pmatrix} z \quad (k > 0), \qquad
+# \eta_{\mathrm{quad}}(z) = \begin{pmatrix} M_d & 0 \\ 0 & M_f \end{pmatrix} z \quad (k < 0)
+# $$
+# For a tilted quadrupole the block matrix is conjugated with the rotation $R$ of Case 4: $\eta_{\mathrm{quad}}(z) = R^{\mathsf{T}} \begin{pmatrix} \cdot & 0 \\ 0 & \cdot \end{pmatrix} R\, z$. For $k = 0$ this term vanishes.
+#
+# The blocks equal $-k\,\partial M/\partial k$ at $k = k_1/(1+\delta)$. Since $dk/d\delta = -k/(1+\delta)$, the factor $1/(1+\delta)$ gives the exact $\partial M/\partial\delta$ for every $\delta$. Case 18 checks this at $\delta \neq 0$.
 
 # %%
 expected_cov = quad_matrix(LENGTH, K1) @ COV @ quad_matrix(LENGTH, K1).T
@@ -271,6 +364,12 @@ print("Case 7 passed: envelope and dispersion transfer parity")
 
 # %% [markdown]
 # ## Case 8: transfer from inside the quadrupole and the zero-length identity
+#
+# Starting at $s_{\mathrm{in}}$ inside the element, only the remaining length is traversed:
+# $$
+# M_{\mathrm{rest}} = M(L - s_{\mathrm{in}},\, k_1)
+# $$
+# For $L = 0$, $M = I$, so the coordinate is unchanged.
 
 # %%
 S_INSIDE = 0.2
@@ -290,11 +389,26 @@ print("Case 8 passed: transfer from inside the element and zero-length identity"
 # %% [markdown]
 # ## Case 9: steering kick realized by a magnetic-center offset (k1 != 0) or a distributed dipole kick (k1 = 0)
 #
-# For k1 != 0 the kick is produced by offsetting the magnetic center by c = B^-1 kick, where B is the
+# For k1 != 0 the kick is produced by offsetting the magnetic center by c = -B^-1 kick, where B is the
 # (x', y') x (x, y) block of the transfer matrix. An on-axis particle then leaves with the angle change +kick.
 # For k1 = 0 the kick is distributed over the length: x += kick * L / 2 and x' += kick.
 # The kick scales with the momentum deviation as 1 / (1 + delta), as for Steering and NonlinearMultipole.
 # All failures are collected so that the rest of the notebook runs.
+#
+# Let $\theta = (\theta_x, \theta_y)$ be the kick and let $B$ be the $(x', y')$-by-$(x, y)$ block of $M$. Subscripts $1$ to $4$ denote $x, x', y, y'$.
+# $$
+# B = \begin{pmatrix} M_{21} & M_{23} \\ M_{41} & M_{43} \end{pmatrix}, \qquad
+# c = -B^{-1}\,\theta, \qquad o = (c_x, 0, c_y, 0)^{\mathsf{T}}
+# $$
+# The exit map is $z_{\mathrm{out}} = M\,(z_{\mathrm{in}} - o) + o$. For an on-axis particle the exit angle is $\theta_{\mathrm{out}} = -Bc = \theta$.
+#
+# For $k_1 = 0$ the kick is distributed along the element:
+# $$
+# x_{\mathrm{out}} = x_{\mathrm{in}} + L\,x'_{\mathrm{in}} + \frac{L}{2}\,\theta_x, \qquad x'_{\mathrm{out}} = x'_{\mathrm{in}} + \theta_x
+# $$
+# and likewise for $y$ with $\theta_y$.
+#
+# For $\delta \neq 0$ the on-axis exit angle is $\theta_{\mathrm{out}}(\delta) = -B(\delta)\,c(0)$, where $B(\delta)$ is built from $M(L, k_1/(1+\delta))$ and $c(0)$ is the offset at $\delta = 0$. For $k_1 = 0$ it is $\theta/(1+\delta)$.
 
 # %%
 def expected_steered(k1: float, vector: np.ndarray) -> np.ndarray:
@@ -345,6 +459,15 @@ print("Case 9 passed: steering kick by offset (k1 != 0) and distributed kick (k1
 
 # %% [markdown]
 # ## Case 10: k1 sweep plot of R12 for both backends
+#
+# The plotted quantity is the $(x, x')$ element $R_{12}$ of $M$:
+# $$
+# R_{12}(k_1) = \begin{cases}
+# \dfrac{\sin(\sqrt{k_1}\,L)}{\sqrt{k_1}} & k_1 > 0 \\
+# L & k_1 = 0 \\
+# \dfrac{\sinh(\sqrt{-k_1}\,L)}{\sqrt{-k_1}} & k_1 < 0
+# \end{cases}
+# $$
 
 # %%
 K_VALUES = np.linspace(-0.4, 0.4, 9)
@@ -357,6 +480,12 @@ print("Case 10 passed: R12 parity over the k1 sweep")
 
 # %% [markdown]
 # ## Case 11: kick properties, steering strength k0 = -kick / length, `copy()`, and unknown keywords
+#
+# The steering strength and the kick are related by
+# $$
+# k_{0,x} = -\frac{\theta_x}{L}, \qquad k_{0,y} = -\frac{\theta_y}{L}, \qquad\text{so}\qquad \theta_x = -k_{0,x}\,L
+# $$
+# Setting $k_{0,x}$ updates the kick accordingly, as the test checks.
 
 # %%
 for module in (pyegret, cppegret):
@@ -412,6 +541,12 @@ print("Case 12 passed: set_steering updates only the kicks that are given, in bo
 # The transfer matrix of the quadrupole does not depend on the kick: the kick is realized by a constant
 # magnetic-center offset (k1 != 0) or by a constant distributed dipole kick (k1 = 0), so it only adds
 # an affine term to the map. The transfer matrix is therefore identical with and without the kick.
+#
+# The map is affine in the kick:
+# $$
+# z_{\mathrm{out}} = M\,z_{\mathrm{in}} + b(\theta), \qquad \frac{\partial M}{\partial \theta} = 0
+# $$
+# Here $b(\theta)$ is the affine term: $b = (I - M)\,o$ with $o = (c_x, 0, c_y, 0)^{\mathsf{T}}$ for $k_1 \neq 0$, and the distributed-kick term of Case 14 for $k_1 = 0$.
 
 # %%
 for module in (pyegret, cppegret):
@@ -427,6 +562,18 @@ print("Case 13 passed: transfer matrices are identical with and without the kick
 
 # %% [markdown]
 # ## Case 14: transfer_array with the kick; the end point equals the single transfer; analytic along s
+#
+# Along the element the map is
+# $$
+# z(s) = M(s)\,(z_{\mathrm{in}} - o) + o + b(s)
+# $$
+# - For $k_1 \neq 0$: $o = (d_x, 0, d_y, 0)^{\mathsf{T}} + (c_x, 0, c_y, 0)^{\mathsf{T}}$ (element offset plus kick offset from Case 9) and $b(s) = 0$.
+# - For $k_1 = 0$: $o = (d_x, 0, d_y, 0)^{\mathsf{T}}$ and
+# $$
+# b(s) = \left(\frac{\theta_x}{2L}\,s^2,\ \frac{\theta_x}{L}\,s,\ \frac{\theta_y}{2L}\,s^2,\ \frac{\theta_y}{L}\,s\right)^{\mathsf{T}}
+# $$
+#
+# The end point $z(L)$ equals the single transfer.
 
 # %%
 def expected_array(k1: float, vector: np.ndarray, s_values: np.ndarray) -> np.ndarray:
@@ -472,6 +619,13 @@ print("Case 14 passed: transfer_array with kick and offset, consistent with tran
 
 # %% [markdown]
 # ## Case 15: dispersion and dispersion_array include the kick (checked against finite differences in delta)
+#
+# The dispersion is the $\delta$-derivative of the exit coordinate at $\delta = 0$:
+# $$
+# \eta(s) = \frac{\partial z(s)}{\partial \delta}\bigg|_{\delta = 0}
+# = M(s)\,\eta_{\mathrm{in}} + \frac{\partial M(s)}{\partial \delta}\,(z_{\mathrm{in}} - o) + \frac{\partial b(s)}{\partial \delta}
+# $$
+# with $\partial M / \partial \delta = -k_1\, \partial M / \partial k_1$. For $k_1 = 0$, $\partial b / \partial \delta = -b$ because $\theta \to \theta/(1+\delta)$. The offset $o$ is independent of $\delta$, since it is fixed at the reference momentum.
 
 # %%
 H_DELTA = 1.0e-6
@@ -512,6 +666,11 @@ print("Case 15 passed: dispersion and dispersion_array match finite differences 
 # "-etax" and "-etay" curves in egret_test2). For each parameter set, both backends are checked for:
 # (a) the end point of transfer_array equals transfer, (b) the finite-difference dispersion matches the
 # dispersion from transfer_array, and (c) Python and C++ agree.
+#
+# With $h$ the finite-difference step, the dispersion from `transfer_array` is checked against
+# $$
+# -\eta(s) \approx \frac{z(s;\ z_0,\ \delta = 0) - z(s;\ z_0 + \eta_0 h,\ \delta = h)}{h}
+# $$
 
 # %%
 DELTA_FD = 1.0e-6
@@ -597,6 +756,13 @@ print(f"Case 16 passed: {len(TRAJ_CASES)} trajectory and dispersion parameter se
 # An element with offsets is a drift of `ds`, then the centred map applied to the coordinate relative to the offset,
 # then the offset restored, then a drift of `-ds`. The exit coordinate and the envelope (beta, alpha, emittance) are
 # checked against this map. The orbit error is the exit offset of a particle that enters on the axis.
+#
+# With $D(\ell) = \begin{pmatrix} 1 & \ell \\ 0 & 1 \end{pmatrix}$ acting in each plane, the aligned element is a drift of $\Delta s$, the offset map, and a drift of $-\Delta s$:
+# $$
+# z_{\mathrm{out}} = D(-\Delta s)\,\bigl[M\,(D(\Delta s)\,z_{\mathrm{in}} - o) + o\bigr], \qquad
+# \Sigma_{\mathrm{out}} = T\,\Sigma_{\mathrm{in}}\,T^{\mathsf{T}}, \qquad T = D(-\Delta s)\,M\,D(\Delta s)
+# $$
+# The covariance is independent of $o$, since the offset only affects the affine part of the map.
 
 # %%
 ALIGN_CASES = [(1.0e-3, 0.0, 0.0), (0.0, -2.0e-3, 0.0), (0.0, 0.0, 3.0e-2), (1.5e-3, -8.0e-4, -2.0e-2)]  # (dx, dy, ds) in metres
@@ -632,6 +798,26 @@ for dx, dy, ds in ALIGN_CASES:
               f"exit orbit error {orbit_error:.3e} m, sigma_x^2 {evlp.cov[0, 0]:.6f} "
               f"(check {(tmat_expected @ COV @ tmat_expected.T)[0, 0]:.6f})")
 print("Case 17 passed: aligned quadrupole coordinate, envelope, and on-axis orbit error, in both backends")
+
+
+# %% [markdown]
+# ## Case 18: dispersion at nonzero delta equals the momentum derivative of the map
+#
+# The dispersion is $\eta(z) = \partial M/\partial\delta\, z$ with $M(\delta) = M(L, k_1/(1+\delta))$.
+# It is checked against a central difference in $\delta$ at $\delta = 0.2$ and $-0.3$, and the two backends are compared.
+
+# %%
+for delta in (0.2, -0.3):
+    for k1 in (K1, -K1):
+        expected = (quad_matrix(LENGTH, k1 / (1.0 + delta + H_DELTA))
+                    - quad_matrix(LENGTH, k1 / (1.0 + delta - H_DELTA))) / (2.0 * H_DELTA) @ COORD_VECTOR
+        py_disp = make_quad(pyegret, k1).dispersion(make_coordinate(pyegret, delta=delta), ds=0.125)
+        cpp_disp = make_quad(cppegret, k1).dispersion(make_coordinate(cppegret, delta=delta), ds=0.125)
+        assert_close(py_disp, expected, atol=1.0e-9, err_msg=f"py dispersion delta={delta} k1={k1}")
+        assert_close(cpp_disp, expected, atol=1.0e-9, err_msg=f"cpp dispersion delta={delta} k1={k1}")
+        print(f"delta={delta:+.1f} k1={k1:+.1f}: eta_x = {float(py_disp[0]):.6e} m (pyegret), "
+              f"{float(cpp_disp[0]):.6e} m (cppegret)")
+print("Case 18 passed: dispersion at nonzero delta matches the momentum derivative, both backends")
 
 
 # %% [markdown]

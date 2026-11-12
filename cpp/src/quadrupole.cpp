@@ -339,7 +339,8 @@ Eigen::Vector4d egret::Quadrupole::distributed_kick(const double s, const double
  */
 Eigen::Vector4d egret::Quadrupole::dispersion_at(const Eigen::Vector4d &vector, const double length,
     const double delta) const noexcept(false) {
-    Eigen::Vector4d disp = dispersion(vector, length, k1_ / (1.0 + delta), tilt_); // Vector4d
+    // dispersion() returns -k dM/dk at k = k1 / (1 + delta); dk/ddelta = -k / (1 + delta) requires the 1 / (1 + delta).
+    Eigen::Vector4d disp = dispersion(vector, length, k1_ / (1.0 + delta), tilt_) / (1.0 + delta); // Vector4d
     if (std::abs(k1_) < IGNORE_K1_THRESHOLD) {
         disp -= distributed_kick(length, delta) / (1.0 + delta);
     }

@@ -148,6 +148,33 @@ def test_envelope_and_dispersion_transfer_parity():
     assert_close(cpp_disp.vector, py_disp.vector, atol=1.0e-9, err_msg="dispersion parity")
 
 
+DELTA_STEP = 1.0e-6
+DISP_ATOL = 1.0e-9
+NONZERO_DELTAS = (0.2, -0.3)
+
+
+@pytest.mark.parametrize("tilt", [0.0, np.pi / 4])
+@pytest.mark.parametrize("delta", NONZERO_DELTAS)
+@pytest.mark.parametrize("k1", [K1, -K1])
+def test_dispersion_is_momentum_derivative_of_map_at_nonzero_delta(backend, k1, delta, tilt):
+    def tmat(d: float) -> np.ndarray:
+        return quad_matrix(LENGTH, k1 / (1.0 + d), tilt)
+
+    expected = (tmat(delta + DELTA_STEP) - tmat(delta - DELTA_STEP)) / (2.0 * DELTA_STEP) @ COORD
+    quad = backend.Quadrupole("Q", LENGTH, k1, tilt=tilt)
+    actual = quad.dispersion(backend.Coordinate(COORD.copy(), S0, Z0, delta), ds=DS)
+    assert_close(actual, expected, atol=DISP_ATOL, err_msg=f"dispersion delta={delta} k1={k1} tilt={tilt}")
+
+
+@pytest.mark.parametrize("delta", NONZERO_DELTAS)
+def test_dispersion_backends_agree_at_nonzero_delta(delta):
+    py_disp = pyegret.Quadrupole("Q", LENGTH, K1).dispersion(
+        pyegret.Coordinate(COORD.copy(), S0, Z0, delta), ds=DS)
+    cpp_disp = cppegret.Quadrupole("Q", LENGTH, K1).dispersion(
+        cppegret.Coordinate(COORD.copy(), S0, Z0, delta), ds=DS)
+    assert_close(cpp_disp, py_disp, atol=DISP_ATOL, err_msg=f"dispersion parity delta={delta}")
+
+
 def test_zero_length_is_identity(backend):
     cood, _, _ = backend.Quadrupole("Q", 0.0, K1).transfer(backend.Coordinate(COORD.copy(), S0, Z0, DELTA0), None, None, DS)
     assert_close(cood.vector, COORD)

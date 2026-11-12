@@ -553,7 +553,9 @@ class Quadrupole(QuadruopoleABC, Element):
                 M[2:4,2:4] = Md1 + Md2
             M_rot = rmat.T @ M @ rmat
             disp = M_rot @ vector
-        return disp
+        # The blocks above equal -k dM/dk at k = k1 / (1 + delta). Since dk/ddelta = -k / (1 + delta),
+        # dM/ddelta = (blocks) / (1 + delta).
+        return disp / (1. + delta)
 
     def dispersion_array(self, cood0: Coordinate, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
