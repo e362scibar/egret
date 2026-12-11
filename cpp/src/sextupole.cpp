@@ -28,24 +28,23 @@
 
 /**
  * @brief Calculate dipole and quadrupole field strengths at given coordinate.
- * (x'+jy' = - k0 L - k1 L x + j k1 L y)
+ * (dpx + j dpy = - k0 - k1 (x - j y) per unit length)
  * @param cood Particle coordinate
  * @return std::tuple<std::complex<double>, std::complex<double>> Dipole and quadrupole field strengths
  */
 std::tuple<std::complex<double>, std::complex<double>>
 egret::Sextupole::get_k(const Coordinate &cood) const noexcept {
-    const double delta = cood.delta();
     const double x = cood.x();
     const double y = cood.y();
     // Sextupole contributions
-    const double k2 = k2_ / (1.0 + delta);
+    const double k2 = k2_;
     const double k0x_sx = 0.5 * k2 * (x*x - y*y);
     const double k0y_sx = - k2 * x * y;
     const std::complex<double> k0_sx(k0x_sx, k0y_sx);
     const std::complex<double> k1_sx = k2 * std::conj(std::complex<double>(x, y));
     // Steering dipole contributions
-    const double k0x_str = k0x_ / (1.0 + delta);
-    const double k0y_str = k0y_ / (1.0 + delta);
+    const double k0x_str = k0x_;
+    const double k0y_str = k0y_;
     const std::complex<double> k0_str(k0x_str, k0y_str);
     // Total contributions
     const std::complex<double> k0 = k0_sx + k0_str;

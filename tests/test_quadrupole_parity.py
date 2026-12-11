@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -43,8 +43,10 @@
 # - `egret.python.Quadrupole` (pure-Python reference)
 # - `egret.cpp.Quadrupole` (C++ backend wrapper)
 #
-# Each result is also checked against the analytic thin-structure map of a focusing (`k1 > 0`)
-# or defocusing (`k1 < 0`) quadrupole, with tilt and offset conventions as implemented.
+# Each result is also checked against the analytic map of a focusing (`k1 > 0`) or defocusing (`k1 < 0`)
+# quadrupole in canonical coordinates `[x, px, y, py, z, delta]`, with tilt and offset conventions as implemented.
+# The strict second-order Hamiltonian `H = (px^2 + py^2)/2 + k1 (x^2 - y^2)/2` gives no chromaticity: the map
+# does not depend on `delta`, and `z` and `delta` pass through unchanged.
 # Synthetic fixtures are used (no SPring-8-II lattice).
 
 # %%
@@ -76,10 +78,11 @@ LENGTH = 0.5
 K1 = 0.8
 ATOL = 1.0e-12
 METHODS = ("midpoint", "rk4", "symplectic1", "symplectic2", "symplectic4")
-COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4])  # x, x', y, y'
-S0 = 0.25
 Z0 = -0.02
 DELTA0 = 3.0e-4
+COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, Z0, DELTA0])  # x, px, y, py, z, delta
+S0 = 0.25
+STATE_DIM = 6
 DX = 1.0e-3
 DY = -2.0e-3
 KICK_X = 4.0e-4
@@ -87,12 +90,12 @@ KICK_Y = -3.0e-4
 COV = np.zeros((4, 4))
 COV[0:2, 0:2] = np.array([[5.0, -0.3], [-0.3, 1.09 / 5.0]])
 COV[2:4, 2:4] = np.array([[3.0, 0.1], [0.1, 1.01 / 3.0]])
-DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4])
+DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4, 3.0e-5, 0.0])  # eta_x, eta_px, eta_y, eta_py, eta_z, 0
 
 
 def quad_matrix(length: float, k1: float) -> np.ndarray:
-    # Thin-structure transfer map of a quadrupole in the untilted frame (k1 > 0 focuses in x).
-    tmat = np.eye(4)
+    # Transfer matrix of a quadrupole in the untilted frame (k1 > 0 focuses in x); z and delta pass through.
+    tmat = np.eye(STATE_DIM)
     if k1 == 0.0:
         tmat[0, 1] = length
         tmat[2, 3] = length
@@ -112,8 +115,11 @@ def make_quad(module, k1: float = K1, length: float = LENGTH, **kwargs):
     return module.Quadrupole("Q", length, k1, **kwargs)
 
 
-def make_coordinate(module, vector: np.ndarray = COORD_VECTOR, delta: float = DELTA0):
-    return module.Coordinate(vector.copy(), S0, Z0, delta)
+def make_coordinate(module, vector: np.ndarray = COORD_VECTOR, delta: float | None = None):
+    state = vector.copy()
+    if delta is not None:
+        state[5] = delta
+    return module.Coordinate(state, S0)
 
 
 def assert_close(left, right, atol: float = ATOL, err_msg: str = "") -> None:
@@ -163,7 +169,8 @@ print("Case 1 passed: constructor parity, attributes, k1 setter, and copy indepe
 # ## Case 2: transfer matrix parity and analytic form (focusing, defocusing, and drift)
 #
 # Let $L$ be the length, $k_1$ the normalized gradient, $\kappa = \sqrt{|k_1|}$, and $\psi = \kappa L$.
-# With $\delta = 0$ and no tilt, the $4 \times 4$ transfer matrix acts on $(x, x', y, y')$ and is block-diagonal:
+# With no tilt, the transverse $4 \times 4$ block of the $6 \times 6$ transfer matrix acts on $(x, p_x, y, p_y)$ and is
+# block-diagonal (the $z$ and $\delta$ rows and columns are the identity):
 #
 # $$
 # M = \begin{pmatrix} M_x & 0 \\ 0 & M_y \end{pmatrix}
@@ -197,35 +204,32 @@ for k1 in (K1, -K1, 0.0):
 
 for module in (pyegret, cppegret):
     for method in METHODS:
-        assert_close(make_quad(module).transfer_matrix(make_coordinate(module, delta=0.0), 0.1, method),
+        assert_close(make_quad(module).transfer_matrix(make_coordinate(module), 0.1, method),
                      quad_matrix(LENGTH, K1), err_msg=f"{module.__name__} method={method}")
 print("Case 2 passed: transfer matrix parity, analytic form, and integration method independence")
 
 
 # %% [markdown]
-# ## Case 3: momentum dependence, `k1 / (1 + delta)`
+# ## Case 3: no chromaticity (the map does not depend on `delta`)
 #
-# Replacing $k_1$ by $k_1/(1+\delta)$ in the matrix of Case 2:
-# $$
-# M(\delta) = M\left(L,\ \frac{k_1}{1+\delta}\right)
-# $$
-# where $M(L, k)$ denotes the Case 2 matrix with length $L$ and gradient $k$.
+# The strict second-order Hamiltonian has no $1/(1+\delta)$ factor, so the transfer matrix is identical at every
+# $\delta$: $M(\delta) = M(0)$.
 
 # %%
-for delta in (1.0e-3, -2.0e-3):
+for delta in (1.0e-3, -2.0e-3, 2.0e-2):
     py_tmat = make_quad(pyegret).transfer_matrix(make_coordinate(pyegret, delta=delta))
     cpp_tmat = make_quad(cppegret).transfer_matrix(make_coordinate(cppegret, delta=delta))
-    assert_close(py_tmat, quad_matrix(LENGTH, K1 / (1.0 + delta)), err_msg=f"py delta={delta}")
-    assert_close(cpp_tmat, quad_matrix(LENGTH, K1 / (1.0 + delta)), err_msg=f"cpp delta={delta}")
+    assert_close(py_tmat, quad_matrix(LENGTH, K1), err_msg=f"py delta={delta}")
+    assert_close(cpp_tmat, quad_matrix(LENGTH, K1), err_msg=f"cpp delta={delta}")
     assert_close(cpp_tmat, py_tmat, err_msg=f"parity delta={delta}")
-print("Case 3 passed: momentum-dependent focusing matches k1 / (1 + delta)")
+print("Case 3 passed: the transfer matrix does not depend on delta (no chromaticity)")
 
 
 # %% [markdown]
 # ## Case 4: tilt convention (tilt = pi is the identity; tilt = pi/2 swaps the planes)
 #
 # Let $\theta$ be the `tilt`, $c = \cos\theta$, $s = \sin\theta$, and let $M_0 = \mathrm{diag}(M_x, M_y)$
-# be the untilted matrix from Case 2 (for the same $k_1$). The rotation matrix in $(x, x', y, y')$ is
+# be the untilted matrix from Case 2 (for the same $k_1$). The rotation matrix in $(x, p_x, y, p_y)$ is
 #
 # $$
 # R(\theta) = \begin{pmatrix} c\,I_2 & s\,I_2 \\ -s\,I_2 & c\,I_2 \end{pmatrix},
@@ -272,9 +276,9 @@ print("Case 4 passed: tilt pi is the identity, tilt pi/2 swaps the planes, and s
 # At $s = L$ this reduces to the matrix of Case 2.
 
 # %%
-py_arr, py_s = make_quad(pyegret).transfer_matrix_array(ds=0.125, endpoint=True)
-cpp_arr, cpp_s = make_quad(cppegret).transfer_matrix_array(ds=0.125, endpoint=True)
-assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), 4, 4)
+py_arr, py_s = make_quad(pyegret).transfer_matrix_array(make_coordinate(pyegret), ds=0.125, endpoint=True)
+cpp_arr, cpp_s = make_quad(cppegret).transfer_matrix_array(make_coordinate(cppegret), ds=0.125, endpoint=True)
+assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), STATE_DIM, STATE_DIM)
 assert_close(py_s, cpp_s, err_msg="array s")
 assert_close(py_arr, cpp_arr, err_msg="tmat array parity")
 for k, s_val in enumerate(py_s):
@@ -286,27 +290,27 @@ print("Case 5 passed: transfer matrix array parity and partial-length analytic f
 # %% [markdown]
 # ## Case 6: coordinate transfer parity, analytic map, and offsets
 #
-# With the element offset $o = (d_x, 0, d_y, 0)^{\mathsf{T}}$, where $d_x$ and $d_y$ are `dx` and `dy`, the coordinate map is
+# With the element offset $o = (d_x, 0, d_y, 0, 0, 0)^{\mathsf{T}}$, where $d_x$ and $d_y$ are `dx` and `dy`, the coordinate map is
 # $$
 # z_{\mathrm{out}} = M\,(z_{\mathrm{in}} - o) + o
 # $$
 # The offset is removed, the centred map is applied, and the offset is restored. Without offsets, $o = 0$.
 
 # %%
-offset = np.array([DX, 0.0, DY, 0.0])
+offset = np.array([DX, 0.0, DY, 0.0, 0.0, 0.0])
 expected_vector = quad_matrix(LENGTH, K1) @ (COORD_VECTOR - offset) + offset
 
-py_out, _, _ = make_quad(pyegret, dx=DX, dy=DY).transfer(make_coordinate(pyegret, delta=0.0))
-cpp_out, _, _ = make_quad(cppegret, dx=DX, dy=DY).transfer(make_coordinate(cppegret, delta=0.0))
+py_out, _, _ = make_quad(pyegret, dx=DX, dy=DY).transfer(make_coordinate(pyegret))
+cpp_out, _, _ = make_quad(cppegret, dx=DX, dy=DY).transfer(make_coordinate(cppegret))
 assert_close(py_out.vector, expected_vector, err_msg="py coordinate with offsets")
 assert_close(cpp_out.vector, expected_vector, err_msg="cpp coordinate with offsets")
 assert_close(cpp_out.vector, py_out.vector, err_msg="parity coordinate with offsets")
 assert_close(cpp_out.s, S0 + LENGTH, err_msg="output s")
 assert_close(cpp_out.z, Z0, err_msg="output z")
-assert_close(cpp_out.delta, 0.0, err_msg="output delta equals input delta")
+assert_close(cpp_out.delta, DELTA0, err_msg="output delta equals input delta")
 
-py_plain, _, _ = make_quad(pyegret).transfer(make_coordinate(pyegret, delta=0.0))
-cpp_plain, _, _ = make_quad(cppegret).transfer(make_coordinate(cppegret, delta=0.0))
+py_plain, _, _ = make_quad(pyegret).transfer(make_coordinate(pyegret))
+cpp_plain, _, _ = make_quad(cppegret).transfer(make_coordinate(cppegret))
 assert_close(cpp_plain.vector, quad_matrix(LENGTH, K1) @ COORD_VECTOR, err_msg="parity without offsets")
 assert_close(cpp_plain.vector, py_plain.vector, err_msg="parity without offsets (python)")
 print("Case 6 passed: coordinate transfer parity and offset map")
@@ -317,47 +321,29 @@ print("Case 6 passed: coordinate transfer parity and offset map")
 #
 # Covariance (envelope) and dispersion transfer:
 # $$
-# \Sigma_{\mathrm{out}} = M\,\Sigma_{\mathrm{in}}\,M^{\mathsf{T}}, \qquad
-# \eta_{\mathrm{out}} = M\,\eta_{\mathrm{in}} + \frac{\partial M}{\partial \delta}\, z_{\mathrm{in}}
+# \Sigma_{\mathrm{out}} = M_{4\times 4}\,\Sigma_{\mathrm{in}}\,M_{4\times 4}^{\mathsf{T}}, \qquad
+# \eta_{\mathrm{out}} = M\,\eta_{\mathrm{in}} + \frac{\partial z_{\mathrm{out}}}{\partial \delta}
 # $$
-# Because $M$ depends on $\delta$ through $k_1/(1+\delta)$,
-# $$
-# \frac{\partial M}{\partial \delta}\bigg|_{\delta = 0} = -k_1\, \frac{\partial M}{\partial k_1}
-# $$
-# The second term of $\eta_{\mathrm{out}}$ is the chromatic contribution. The test evaluates it by a central finite difference in $\delta$.
-#
-# The quadrupole's own dispersion term is computed by `_dispersion_vector`. With $k = k_1/(1+\delta)$, $\kappa = \sqrt{|k|}$, and $\psi = \kappa L$, the blocks are
-# $$
-# M_f = \frac{1}{2}\begin{pmatrix} L\kappa\sin\psi & \dfrac{\sin\psi}{\kappa} - L\cos\psi \\ \kappa\,(L\kappa\cos\psi + \sin\psi) & L\kappa\sin\psi \end{pmatrix}, \qquad
-# M_d = \frac{1}{2}\begin{pmatrix} -L\kappa\sinh\psi & \dfrac{\sinh\psi}{\kappa} - L\cosh\psi \\ -\kappa\,(L\kappa\cosh\psi + \sinh\psi) & -L\kappa\sinh\psi \end{pmatrix}
-# $$
-# and the dispersion vector of the quadrupole is
-# $$
-# \eta_{\mathrm{quad}}(z) = \frac{1}{1+\delta}\begin{pmatrix} M_f & 0 \\ 0 & M_d \end{pmatrix} z \quad (k > 0), \qquad
-# \eta_{\mathrm{quad}}(z) = \begin{pmatrix} M_d & 0 \\ 0 & M_f \end{pmatrix} z \quad (k < 0)
-# $$
-# For a tilted quadrupole the block matrix is conjugated with the rotation $R$ of Case 4: $\eta_{\mathrm{quad}}(z) = R^{\mathsf{T}} \begin{pmatrix} \cdot & 0 \\ 0 & \cdot \end{pmatrix} R\, z$. For $k = 0$ this term vanishes.
-#
-# The blocks equal $-k\,\partial M/\partial k$ at $k = k_1/(1+\delta)$. Since $dk/d\delta = -k/(1+\delta)$, the factor $1/(1+\delta)$ gives the exact $\partial M/\partial\delta$ for every $\delta$. Case 18 checks this at $\delta \neq 0$.
+# The map does not depend on $\delta$ (no chromaticity), so the additive term vanishes and the dispersion
+# $(\eta_x, \eta_{p_x}, \eta_y, \eta_{p_y}, \eta_z, 0)$ is transported by the transfer matrix alone.
 
 # %%
-expected_cov = quad_matrix(LENGTH, K1) @ COV @ quad_matrix(LENGTH, K1).T
+tmat_quad = quad_matrix(LENGTH, K1)
+expected_cov = tmat_quad[:4, :4] @ COV @ tmat_quad[:4, :4].T
 py_env = pyegret.Envelope(cov=COV.copy(), s=S0)
 cpp_env = cppegret.Envelope(cov=COV.copy(), s=S0)
-_, py_env_out, _ = make_quad(pyegret).transfer(make_coordinate(pyegret, delta=0.0), py_env)
-_, cpp_env_out, _ = make_quad(cppegret).transfer(make_coordinate(cppegret, delta=0.0), cpp_env)
+_, py_env_out, _ = make_quad(pyegret).transfer(make_coordinate(pyegret), py_env)
+_, cpp_env_out, _ = make_quad(cppegret).transfer(make_coordinate(cppegret), cpp_env)
 assert_close(py_env_out.cov, expected_cov, atol=1.0e-10, err_msg="py envelope analytic")
 assert_close(cpp_env_out.cov, expected_cov, atol=1.0e-10, err_msg="cpp envelope analytic")
 assert_close(cpp_env_out.cov, py_env_out.cov, atol=1.0e-10, err_msg="parity envelope")
 
 py_disp_in = pyegret.Dispersion(DISP_VECTOR.copy(), S0)
 cpp_disp_in = cppegret.Dispersion(DISP_VECTOR.copy(), S0)
-_, _, py_disp_out = make_quad(pyegret).transfer(make_coordinate(pyegret, delta=0.0), None, py_disp_in)
-_, _, cpp_disp_out = make_quad(cppegret).transfer(make_coordinate(cppegret, delta=0.0), None, cpp_disp_in)
-# The dispersion term includes the momentum derivative of the map acting on the orbit: dM/d(delta) @ v.
-DELTA_H = 1.0e-6
-chromatic = (quad_matrix(LENGTH, K1 / (1.0 + DELTA_H)) - quad_matrix(LENGTH, K1 / (1.0 - DELTA_H))) / (2.0 * DELTA_H) @ COORD_VECTOR
-assert_close(py_disp_out.vector, quad_matrix(LENGTH, K1) @ DISP_VECTOR + chromatic, atol=1.0e-9, err_msg="py dispersion analytic")
+_, _, py_disp_out = make_quad(pyegret).transfer(make_coordinate(pyegret), None, py_disp_in)
+_, _, cpp_disp_out = make_quad(cppegret).transfer(make_coordinate(cppegret), None, cpp_disp_in)
+assert_close(py_disp_out.vector, tmat_quad @ DISP_VECTOR, atol=1.0e-9, err_msg="py dispersion analytic")
+assert_close(cpp_disp_out.vector, tmat_quad @ DISP_VECTOR, atol=1.0e-9, err_msg="cpp dispersion analytic")
 assert_close(cpp_disp_out.vector, py_disp_out.vector, err_msg="parity dispersion")
 print("Case 7 passed: envelope and dispersion transfer parity")
 
@@ -374,13 +360,13 @@ print("Case 7 passed: envelope and dispersion transfer parity")
 # %%
 S_INSIDE = 0.2
 remaining = LENGTH - S_INSIDE
-py_mid = make_quad(pyegret).transfer_matrix_from_s(S_INSIDE, make_coordinate(pyegret, delta=0.0))
-cpp_mid = make_quad(cppegret).transfer_matrix_from_s(S_INSIDE, make_coordinate(cppegret, delta=0.0))
+py_mid = make_quad(pyegret).transfer_matrix_from_s(S_INSIDE, make_coordinate(pyegret))
+cpp_mid = make_quad(cppegret).transfer_matrix_from_s(S_INSIDE, make_coordinate(cppegret))
 assert_close(py_mid, quad_matrix(remaining, K1), err_msg="py transfer_matrix_from_s analytic")
 assert_close(cpp_mid, quad_matrix(remaining, K1), err_msg="cpp transfer_matrix_from_s analytic")
 
-py_zero, _, _ = pyegret.Quadrupole("Z", 0.0, K1).transfer(make_coordinate(pyegret, delta=0.0))
-cpp_zero, _, _ = cppegret.Quadrupole("Z", 0.0, K1).transfer(make_coordinate(cppegret, delta=0.0))
+py_zero, _, _ = pyegret.Quadrupole("Z", 0.0, K1).transfer(make_coordinate(pyegret))
+cpp_zero, _, _ = cppegret.Quadrupole("Z", 0.0, K1).transfer(make_coordinate(cppegret))
 assert_close(py_zero.vector, COORD_VECTOR, err_msg="py zero-length identity")
 assert_close(cpp_zero.vector, COORD_VECTOR, err_msg="cpp zero-length identity")
 print("Case 8 passed: transfer from inside the element and zero-length identity")
@@ -390,36 +376,37 @@ print("Case 8 passed: transfer from inside the element and zero-length identity"
 # ## Case 9: steering kick realized by a magnetic-center offset (k1 != 0) or a distributed dipole kick (k1 = 0)
 #
 # For k1 != 0 the kick is produced by offsetting the magnetic center by c = -B^-1 kick, where B is the
-# (x', y') x (x, y) block of the transfer matrix. An on-axis particle then leaves with the angle change +kick.
-# For k1 = 0 the kick is distributed over the length: x += kick * L / 2 and x' += kick.
-# The kick scales with the momentum deviation as 1 / (1 + delta), as for Steering and NonlinearMultipole.
+# (px, py) x (x, y) block of the transfer matrix. An on-axis particle then leaves with the momentum change +kick.
+# For k1 = 0 the kick is distributed over the length: x += kick * L / 2 and px += kick.
+# The kick is a canonical momentum kick that does not depend on delta, as for Steering and NonlinearMultipole; the
+# derived angle xp = px / (1 + delta) scales with momentum.
 # All failures are collected so that the rest of the notebook runs.
 #
-# Let $\theta = (\theta_x, \theta_y)$ be the kick and let $B$ be the $(x', y')$-by-$(x, y)$ block of $M$. Subscripts $1$ to $4$ denote $x, x', y, y'$.
+# Let $\theta = (\theta_x, \theta_y)$ be the kick and let $B$ be the $(p_x, p_y)$-by-$(x, y)$ block of $M$. Subscripts $1$ to $4$ denote $x, p_x, y, p_y$.
 # $$
 # B = \begin{pmatrix} M_{21} & M_{23} \\ M_{41} & M_{43} \end{pmatrix}, \qquad
-# c = -B^{-1}\,\theta, \qquad o = (c_x, 0, c_y, 0)^{\mathsf{T}}
+# c = -B^{-1}\,\theta, \qquad o = (c_x, 0, c_y, 0, 0, 0)^{\mathsf{T}}
 # $$
-# The exit map is $z_{\mathrm{out}} = M\,(z_{\mathrm{in}} - o) + o$. For an on-axis particle the exit angle is $\theta_{\mathrm{out}} = -Bc = \theta$.
+# The exit map is $z_{\mathrm{out}} = M\,(z_{\mathrm{in}} - o) + o$. For an on-axis particle the exit momentum is $\theta_{\mathrm{out}} = -Bc = \theta$.
 #
 # For $k_1 = 0$ the kick is distributed along the element:
 # $$
-# x_{\mathrm{out}} = x_{\mathrm{in}} + L\,x'_{\mathrm{in}} + \frac{L}{2}\,\theta_x, \qquad x'_{\mathrm{out}} = x'_{\mathrm{in}} + \theta_x
+# x_{\mathrm{out}} = x_{\mathrm{in}} + L\,p_{x,\mathrm{in}} + \frac{L}{2}\,\theta_x, \qquad p_{x,\mathrm{out}} = p_{x,\mathrm{in}} + \theta_x
 # $$
 # and likewise for $y$ with $\theta_y$.
 #
-# For $\delta \neq 0$ the on-axis exit angle is $\theta_{\mathrm{out}}(\delta) = -B(\delta)\,c(0)$, where $B(\delta)$ is built from $M(L, k_1/(1+\delta))$ and $c(0)$ is the offset at $\delta = 0$. For $k_1 = 0$ it is $\theta/(1+\delta)$.
+# For $\delta \neq 0$ the on-axis exit momentum is still $\theta$ (the map does not depend on $\delta$), so the derived angle is $\theta/(1+\delta)$.
 
 # %%
 def expected_steered(k1: float, vector: np.ndarray) -> np.ndarray:
     kick = np.array([KICK_X, KICK_Y])
     if k1 == 0.0:
         return quad_matrix(LENGTH, 0.0) @ vector + np.array([0.5 * KICK_X * LENGTH, KICK_X,
-                                                             0.5 * KICK_Y * LENGTH, KICK_Y])
+                                                             0.5 * KICK_Y * LENGTH, KICK_Y, 0.0, 0.0])
     tmat = quad_matrix(LENGTH, k1)
     block = np.array([[tmat[1, 0], tmat[1, 2]], [tmat[3, 0], tmat[3, 2]]])
     c = -np.linalg.solve(block, kick)
-    offset = np.array([c[0], 0.0, c[1], 0.0])
+    offset = np.array([c[0], 0.0, c[1], 0.0, 0.0, 0.0])
     return tmat @ (vector - offset) + offset
 
 
@@ -428,28 +415,25 @@ for k1 in (K1, -K1, 0.0):
     for module in (pyegret, cppegret):
         try:
             quad = module.Quadrupole("Q", LENGTH, k1, kick_x=KICK_X, kick_y=KICK_Y)
-            out, _, _ = quad.transfer(make_coordinate(module, delta=0.0))
+            out, _, _ = quad.transfer(make_coordinate(module))
             assert_close(out.vector, expected_steered(k1, COORD_VECTOR),
                          err_msg=f"{module.__name__} steered transfer k1={k1}")
         except Exception as exc:
             failures.append(f"steering kick k1={k1} [{module.__name__}]: {type(exc).__name__}: {exc}")
 
-# On-axis particle at a non-zero delta. For k1 != 0 the offset is fixed at its reference value, so the exit kick is
-# -B(delta) c(0). For k1 = 0 the distributed kick scales exactly as kick / (1 + delta).
+# On-axis particle at a non-zero delta. The map does not depend on delta, so the exit momentum is the kick and the
+# derived angle is kick / (1 + delta).
 DELTA_TEST = 2.0e-3
 for k1 in (K1, -K1, 0.0):
     for module in (pyegret, cppegret):
         try:
             quad = module.Quadrupole("Q", LENGTH, k1, kick_x=KICK_X, kick_y=KICK_Y)
-            out, _, _ = quad.transfer(module.Coordinate(np.zeros(4), S0, Z0, DELTA_TEST))
-            if k1 == 0.0:
-                expected_on_axis = np.array([KICK_X, KICK_Y]) / (1.0 + DELTA_TEST)
-            else:
-                block0 = quad_matrix(LENGTH, k1)[np.ix_([1, 3], [0, 2])]
-                offset0 = -np.linalg.solve(block0, np.array([KICK_X, KICK_Y]))
-                block_delta = quad_matrix(LENGTH, k1 / (1.0 + DELTA_TEST))[np.ix_([1, 3], [0, 2])]
-                expected_on_axis = -block_delta @ offset0
-            assert_close([out.xp, out.yp], expected_on_axis, err_msg=f"{module.__name__} on-axis kick k1={k1}")
+            on_axis = np.zeros(STATE_DIM)
+            on_axis[5] = DELTA_TEST
+            out, _, _ = quad.transfer(module.Coordinate(on_axis, S0))
+            assert_close([out.px, out.py], [KICK_X, KICK_Y], err_msg=f"{module.__name__} on-axis momentum k1={k1}")
+            assert_close([out.xp, out.yp], np.array([KICK_X, KICK_Y]) / (1.0 + DELTA_TEST),
+                         err_msg=f"{module.__name__} on-axis angle k1={k1}")
         except Exception as exc:
             failures.append(f"on-axis kick k1={k1} [{module.__name__}]: {type(exc).__name__}: {exc}")
 if failures:
@@ -546,7 +530,7 @@ print("Case 12 passed: set_steering updates only the kicks that are given, in bo
 # $$
 # z_{\mathrm{out}} = M\,z_{\mathrm{in}} + b(\theta), \qquad \frac{\partial M}{\partial \theta} = 0
 # $$
-# Here $b(\theta)$ is the affine term: $b = (I - M)\,o$ with $o = (c_x, 0, c_y, 0)^{\mathsf{T}}$ for $k_1 \neq 0$, and the distributed-kick term of Case 14 for $k_1 = 0$.
+# Here $b(\theta)$ is the affine term: $b = (I - M)\,o$ with $o = (c_x, 0, c_y, 0, 0, 0)^{\mathsf{T}}$ for $k_1 \neq 0$, and the distributed-kick term of Case 14 for $k_1 = 0$.
 
 # %%
 for module in (pyegret, cppegret):
@@ -554,8 +538,8 @@ for module in (pyegret, cppegret):
     plain = module.Quadrupole("Q", LENGTH, K1)
     assert_close(kicked.transfer_matrix(), plain.transfer_matrix(), err_msg=f"{module.__name__} tmat with kick")
     assert_close(kicked.transfer_matrix(), quad_matrix(LENGTH, K1), err_msg=f"{module.__name__} tmat analytic")
-    tmat_array, _ = kicked.transfer_matrix_array(ds=0.125, endpoint=True)
-    tmat_plain, _ = plain.transfer_matrix_array(ds=0.125, endpoint=True)
+    tmat_array, _ = kicked.transfer_matrix_array(make_coordinate(module), ds=0.125, endpoint=True)
+    tmat_plain, _ = plain.transfer_matrix_array(make_coordinate(module), ds=0.125, endpoint=True)
     assert_close(tmat_array, tmat_plain, err_msg=f"{module.__name__} tmat array with kick")
 print("Case 13 passed: transfer matrices are identical with and without the kick")
 
@@ -567,8 +551,8 @@ print("Case 13 passed: transfer matrices are identical with and without the kick
 # $$
 # z(s) = M(s)\,(z_{\mathrm{in}} - o) + o + b(s)
 # $$
-# - For $k_1 \neq 0$: $o = (d_x, 0, d_y, 0)^{\mathsf{T}} + (c_x, 0, c_y, 0)^{\mathsf{T}}$ (element offset plus kick offset from Case 9) and $b(s) = 0$.
-# - For $k_1 = 0$: $o = (d_x, 0, d_y, 0)^{\mathsf{T}}$ and
+# - For $k_1 \neq 0$: $o = (d_x, 0, d_y, 0, 0, 0)^{\mathsf{T}} + (c_x, 0, c_y, 0, 0, 0)^{\mathsf{T}}$ (element offset plus kick offset from Case 9) and $b(s) = 0$.
+# - For $k_1 = 0$: $o = (d_x, 0, d_y, 0, 0, 0)^{\mathsf{T}}$ and
 # $$
 # b(s) = \left(\frac{\theta_x}{2L}\,s^2,\ \frac{\theta_x}{L}\,s,\ \frac{\theta_y}{2L}\,s^2,\ \frac{\theta_y}{L}\,s\right)^{\mathsf{T}}
 # $$
@@ -584,12 +568,12 @@ def expected_array(k1: float, vector: np.ndarray, s_values: np.ndarray) -> np.nd
             kappa = kick / LENGTH
             rows.append(quad_matrix(s_val, 0.0) @ vector
                         + np.array([0.5 * kappa[0] * s_val**2, kappa[0] * s_val,
-                                    0.5 * kappa[1] * s_val**2, kappa[1] * s_val]))
+                                    0.5 * kappa[1] * s_val**2, kappa[1] * s_val, 0.0, 0.0]))
         else:
             tmat_full = quad_matrix(LENGTH, k1)
             block = np.array([[tmat_full[1, 0], tmat_full[1, 2]], [tmat_full[3, 0], tmat_full[3, 2]]])
             c = -np.linalg.solve(block, kick)
-            offset = np.array([c[0], 0.0, c[1], 0.0])
+            offset = np.array([c[0], 0.0, c[1], 0.0, 0.0, 0.0])
             rows.append(quad_matrix(s_val, k1) @ (vector - offset) + offset)
     return np.array(rows).T
 
@@ -599,7 +583,7 @@ for k1 in (K1, 0.0):
     for module in (pyegret, cppegret):
         try:
             quad = module.Quadrupole("Q", LENGTH, k1, dx=DX, dy=DY, kick_x=KICK_X, kick_y=KICK_Y)
-            cood = make_coordinate(module, delta=0.0)
+            cood = make_coordinate(module)
             arr, _, _ = quad.transfer_array(cood, ds=0.125, endpoint=True)
             single, _, _ = quad.transfer(cood)
             assert_close(np.asarray(arr.s), S0 + np.linspace(0.0, LENGTH, len(arr.s)), err_msg="s grid")
@@ -607,8 +591,8 @@ for k1 in (K1, 0.0):
             s_rel = np.asarray(arr.s) - S0
             # Analytic check with the element offset included in the map (the offset is applied in the lab frame)
             base = COORD_VECTOR.copy()
-            analytic = expected_array(k1, base - np.array([DX, 0.0, DY, 0.0]), s_rel)
-            analytic = analytic + np.array([[DX], [0.0], [DY], [0.0]])
+            analytic = expected_array(k1, base - np.array([DX, 0.0, DY, 0.0, 0.0, 0.0]), s_rel)
+            analytic = analytic + np.array([[DX], [0.0], [DY], [0.0], [0.0], [0.0]])
             assert_close(np.asarray(arr.vector), analytic, err_msg=f"analytic transfer_array k1={k1}")
         except Exception as exc:
             failures.append(f"transfer_array k1={k1} [{module.__name__}]: {type(exc).__name__}: {exc}")
@@ -618,14 +602,11 @@ print("Case 14 passed: transfer_array with kick and offset, consistent with tran
 
 
 # %% [markdown]
-# ## Case 15: dispersion and dispersion_array include the kick (checked against finite differences in delta)
+# ## Case 15: dispersion and dispersion_array match finite differences in delta
 #
-# The dispersion is the $\delta$-derivative of the exit coordinate at $\delta = 0$:
-# $$
-# \eta(s) = \frac{\partial z(s)}{\partial \delta}\bigg|_{\delta = 0}
-# = M(s)\,\eta_{\mathrm{in}} + \frac{\partial M(s)}{\partial \delta}\,(z_{\mathrm{in}} - o) + \frac{\partial b(s)}{\partial \delta}
-# $$
-# with $\partial M / \partial \delta = -k_1\, \partial M / \partial k_1$. For $k_1 = 0$, $\partial b / \partial \delta = -b$ because $\theta \to \theta/(1+\delta)$. The offset $o$ is independent of $\delta$, since it is fixed at the reference momentum.
+# The additive dispersion is the $\delta$-derivative of the exit vector. The canonical map does not depend on
+# $\delta$ (the kick offset is fixed at the reference momentum), so it vanishes. The check is done against
+# a central finite difference, with the trivial $\delta \to \delta$ component removed.
 
 # %%
 H_DELTA = 1.0e-6
@@ -634,7 +615,7 @@ for k1 in (K1, -K1, 0.0):
     for module in (pyegret, cppegret):
         try:
             quad = module.Quadrupole("Q", LENGTH, k1, dx=DX, dy=DY, kick_x=KICK_X, kick_y=KICK_Y)
-            cood = make_coordinate(module, delta=0.0)
+            cood = make_coordinate(module)
 
             def single_out(delta: float) -> np.ndarray:
                 out, _, _ = quad.transfer(make_coordinate(module, delta=delta))
@@ -644,10 +625,13 @@ for k1 in (K1, -K1, 0.0):
                 out, _, _ = quad.transfer_array(make_coordinate(module, delta=delta), ds=0.125, endpoint=True)
                 return np.asarray(out.vector)
 
-            fd_single = (single_out(H_DELTA) - single_out(-H_DELTA)) / (2.0 * H_DELTA)
+            fd_single = (single_out(DELTA0 + H_DELTA) - single_out(DELTA0 - H_DELTA)) / (2.0 * H_DELTA)
+            fd_single[5] = 0.0
+            assert_close(fd_single, 0.0, atol=1.0e-7, err_msg=f"map depends on delta k1={k1}")
             assert_close(quad.dispersion(cood, ds=0.125), fd_single, atol=1.0e-7,
                          err_msg=f"dispersion vs finite difference k1={k1}")
-            fd_array = (array_out(H_DELTA) - array_out(-H_DELTA)) / (2.0 * H_DELTA)
+            fd_array = (array_out(DELTA0 + H_DELTA) - array_out(DELTA0 - H_DELTA)) / (2.0 * H_DELTA)
+            fd_array[5] = 0.0
             disp_array, _ = quad.dispersion_array(cood, ds=0.125, endpoint=True)
             assert_close(np.asarray(disp_array), fd_array, atol=1.0e-7,
                          err_msg=f"dispersion_array vs finite difference k1={k1}")
@@ -662,8 +646,9 @@ print("Case 15 passed: dispersion and dispersion_array match finite differences 
 # ## Case 16: trajectories and dispersion of a single quadrupole (ported from egret_test2)
 #
 # A particle starts at the orbit v0 with momentum delta, and a second particle starts on the dispersion orbit
-# v0 + eta0 * delta. Their trajectories differ by delta * eta(s), so (x - x_delta) / delta = -eta(s) (the
-# "-etax" and "-etay" curves in egret_test2). For each parameter set, both backends are checked for:
+# v0 + eta0 * delta (eta0 = (eta_x, eta_px, eta_y, eta_py, eta_z, 0)). Their trajectories differ by delta * eta(s),
+# so (x - x_delta) / delta = -eta(s) (the "-etax" and "-etay" curves in egret_test2). Without chromaticity,
+# eta(s) is the entrance dispersion transported by the transfer matrix. For each parameter set, both backends are checked for:
 # (a) the end point of transfer_array equals transfer, (b) the finite-difference dispersion matches the
 # dispersion from transfer_array, and (c) Python and C++ agree.
 #
@@ -676,16 +661,16 @@ print("Case 15 passed: dispersion and dispersion_array match finite differences 
 DELTA_FD = 1.0e-6
 FD_ATOL = 1.0e-8
 TRAJ_CASES = [
-    dict(name="focusing k1=+2", length=0.5, k1=2.0, init=[1.0e-3, 0.0, 1.0e-3, 0.0],
-         disp=[3.0e-3, 0.0, 3.0e-3, 0.0], dx=0.0, dy=0.0, kick=(0.0, 0.0)),
-    dict(name="defocusing k1=-2", length=0.5, k1=-2.0, init=[1.0e-3, 0.0, 1.0e-3, 0.0],
-         disp=[3.0e-3, 0.0, 3.0e-3, 0.0], dx=0.0, dy=0.0, kick=(0.0, 0.0)),
-    dict(name="long weak k1=+0.5", length=1.0, k1=0.5, init=[0.0, 1.0e-3, 0.0, 1.0e-3],
-         disp=[1.0e-3, -2.0e-4, 5.0e-4, 1.0e-4], dx=0.0, dy=0.0, kick=(0.0, 0.0)),
-    dict(name="offset, kick, k1=-0.7", length=0.8, k1=-0.7, init=[-2.0e-3, 5.0e-4, 1.0e-3, -2.0e-4],
-         disp=[2.0e-3, 1.0e-4, -1.0e-3, 2.0e-4], dx=1.0e-3, dy=-2.0e-3, kick=(4.0e-4, -3.0e-4)),
-    dict(name="zero gradient with kick", length=0.5, k1=0.0, init=[1.0e-3, 0.0, -5.0e-4, 1.0e-4],
-         disp=[2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4], dx=0.0, dy=0.0, kick=(4.0e-4, -3.0e-4)),
+    dict(name="focusing k1=+2", length=0.5, k1=2.0, init=[1.0e-3, 0.0, 1.0e-3, 0.0, 0.0, 0.0],
+         disp=[3.0e-3, 0.0, 3.0e-3, 0.0, 0.0, 0.0], dx=0.0, dy=0.0, kick=(0.0, 0.0)),
+    dict(name="defocusing k1=-2", length=0.5, k1=-2.0, init=[1.0e-3, 0.0, 1.0e-3, 0.0, 0.0, 0.0],
+         disp=[3.0e-3, 0.0, 3.0e-3, 0.0, 0.0, 0.0], dx=0.0, dy=0.0, kick=(0.0, 0.0)),
+    dict(name="long weak k1=+0.5", length=1.0, k1=0.5, init=[0.0, 1.0e-3, 0.0, 1.0e-3, 0.0, 0.0],
+         disp=[1.0e-3, -2.0e-4, 5.0e-4, 1.0e-4, 2.0e-4, 0.0], dx=0.0, dy=0.0, kick=(0.0, 0.0)),
+    dict(name="offset, kick, k1=-0.7", length=0.8, k1=-0.7, init=[-2.0e-3, 5.0e-4, 1.0e-3, -2.0e-4, 0.0, 0.0],
+         disp=[2.0e-3, 1.0e-4, -1.0e-3, 2.0e-4, 0.0, 0.0], dx=1.0e-3, dy=-2.0e-3, kick=(4.0e-4, -3.0e-4)),
+    dict(name="zero gradient with kick", length=0.5, k1=0.0, init=[1.0e-3, 0.0, -5.0e-4, 1.0e-4, 0.0, 0.0],
+         disp=[2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4, 0.0, 0.0], dx=0.0, dy=0.0, kick=(4.0e-4, -3.0e-4)),
 ]
 
 
@@ -695,11 +680,12 @@ def trajectory_arrays(module, case: dict):
     init = np.array(case["init"])
     eta0 = np.array(case["disp"])
     disp0 = module.Dispersion(eta0.copy(), 0.0)
-    cood0 = module.Coordinate(init.copy(), 0.0, 0.0, 0.0)
+    cood0 = module.Coordinate(init.copy(), 0.0)
     cood_arr, _, disp_arr = quad.transfer_array(cood0, disp0=disp0, ds=0.05, endpoint=True)
     cood_end, _, disp_end = quad.transfer(cood0, disp0=disp0)
-    cood_d, _, _ = quad.transfer_array(module.Coordinate(init + eta0 * DELTA_FD, 0.0, 0.0, DELTA_FD),
-                                       ds=0.05, endpoint=True)
+    shifted = init + eta0 * DELTA_FD
+    shifted[5] = DELTA_FD
+    cood_d, _, _ = quad.transfer_array(module.Coordinate(shifted, 0.0), ds=0.05, endpoint=True)
     return cood_arr, disp_arr, cood_end, disp_end, cood_d
 
 
@@ -734,7 +720,7 @@ for case in TRAJ_CASES:
             assert_close(np.asarray(disp.vector)[:, -1], np.asarray(disp_end.vector), atol=1.0e-12,
                          err_msg=f"{label} dispersion end point equals transfer")
             fd = (np.asarray(arr.vector) - np.asarray(dd.vector)) / DELTA_FD
-            assert_close(fd, -np.asarray(disp.vector), atol=FD_ATOL,
+            assert_close(fd[:5], -np.asarray(disp.vector)[:5], atol=FD_ATOL,
                          err_msg=f"{label} finite-difference dispersion")
         assert_close(np.asarray(cpp_arr.vector), np.asarray(py_arr.vector), atol=1.0e-12,
                      err_msg="python and cpp trajectories agree")
@@ -757,7 +743,7 @@ print(f"Case 16 passed: {len(TRAJ_CASES)} trajectory and dispersion parameter se
 # then the offset restored, then a drift of `-ds`. The exit coordinate and the envelope (beta, alpha, emittance) are
 # checked against this map. The orbit error is the exit offset of a particle that enters on the axis.
 #
-# With $D(\ell) = \begin{pmatrix} 1 & \ell \\ 0 & 1 \end{pmatrix}$ acting in each plane, the aligned element is a drift of $\Delta s$, the offset map, and a drift of $-\Delta s$:
+# With $D(\ell) = \begin{pmatrix} 1 & \ell \\ 0 & 1 \end{pmatrix}$ acting on $(x, p_x)$ and $(y, p_y)$, the aligned element is a drift of $\Delta s$, the offset map, and a drift of $-\Delta s$:
 # $$
 # z_{\mathrm{out}} = D(-\Delta s)\,\bigl[M\,(D(\Delta s)\,z_{\mathrm{in}} - o) + o\bigr], \qquad
 # \Sigma_{\mathrm{out}} = T\,\Sigma_{\mathrm{in}}\,T^{\mathsf{T}}, \qquad T = D(-\Delta s)\,M\,D(\Delta s)
@@ -770,28 +756,28 @@ ALIGN_DS_TRANSFER = 0.1
 
 
 def drift(length: float) -> np.ndarray:
-    tmat = np.eye(4)
+    tmat = np.eye(STATE_DIM)
     tmat[0, 1] = length
     tmat[2, 3] = length
     return tmat
 
 
 def expected_aligned(centred_matrix: np.ndarray, vector: np.ndarray, dx: float, dy: float, ds: float) -> np.ndarray:
-    offset = np.array([dx, 0.0, dy, 0.0])
+    offset = np.array([dx, 0.0, dy, 0.0, 0.0, 0.0])
     return drift(-ds) @ (centred_matrix @ (drift(ds) @ vector - offset) + offset)
 
 
 for dx, dy, ds in ALIGN_CASES:
     centred = quad_matrix(LENGTH, K1)
     expected = expected_aligned(centred, COORD_VECTOR, dx, dy, ds)
-    tmat_expected = drift(-ds) @ centred @ drift(ds)
+    tmat_expected = (drift(-ds) @ centred @ drift(ds))[:4, :4]  # Envelope receives the 4x4 block
     for module in (pyegret, cppegret):
         quad = make_quad(module, dx=dx, dy=dy, ds=ds)
-        cood, evlp, _ = quad.transfer(make_coordinate(module, delta=0.0), module.Envelope(cov=COV.copy(), s=S0), None, ALIGN_DS_TRANSFER)
+        cood, evlp, _ = quad.transfer(make_coordinate(module), module.Envelope(cov=COV.copy(), s=S0), None, ALIGN_DS_TRANSFER)
         assert_close(cood.vector, expected, err_msg=f"{module.__name__} dx={dx} dy={dy} ds={ds} coordinate")
         assert_close(evlp.cov, tmat_expected @ COV @ tmat_expected.T, atol=1.0e-9,
                      err_msg=f"{module.__name__} ds={ds} envelope")
-        axis_out, _, _ = quad.transfer(make_coordinate(module, vector=np.zeros(4), delta=0.0), None, None,
+        axis_out, _, _ = quad.transfer(make_coordinate(module, vector=np.zeros(STATE_DIM)), None, None,
                                        ALIGN_DS_TRANSFER)
         orbit_error = float(np.max(np.abs(axis_out.vector)))
         print(f"{module.__name__:14s} dx={dx:+.1e} dy={dy:+.1e} ds={ds:+.1e}: "
@@ -801,23 +787,28 @@ print("Case 17 passed: aligned quadrupole coordinate, envelope, and on-axis orbi
 
 
 # %% [markdown]
-# ## Case 18: dispersion at nonzero delta equals the momentum derivative of the map
+# ## Case 18: additive dispersion vanishes at nonzero delta (no chromaticity)
 #
-# The dispersion is $\eta(z) = \partial M/\partial\delta\, z$ with $M(\delta) = M(L, k_1/(1+\delta))$.
-# It is checked against a central difference in $\delta$ at $\delta = 0.2$ and $-0.3$, and the two backends are compared.
+# The dispersion is $\partial z_{\mathrm{out}}/\partial\delta$ of the map. Since the map does not depend on $\delta$,
+# it is zero at every $\delta$. It is checked against a central difference in $\delta$ at $\delta = 0.2$ and
+# $-0.3$ (the trivial $\delta \to \delta$ component removed), and the two backends are compared.
 
 # %%
 for delta in (0.2, -0.3):
     for k1 in (K1, -K1):
-        expected = (quad_matrix(LENGTH, k1 / (1.0 + delta + H_DELTA))
-                    - quad_matrix(LENGTH, k1 / (1.0 + delta - H_DELTA))) / (2.0 * H_DELTA) @ COORD_VECTOR
-        py_disp = make_quad(pyegret, k1).dispersion(make_coordinate(pyegret, delta=delta), ds=0.125)
+        py_quad = make_quad(pyegret, k1)
+        plus = py_quad.transfer(make_coordinate(pyegret, delta=delta + H_DELTA))[0].vector
+        minus = py_quad.transfer(make_coordinate(pyegret, delta=delta - H_DELTA))[0].vector
+        expected = (np.asarray(plus) - np.asarray(minus)) / (2.0 * H_DELTA)
+        expected[5] = 0.0
+        py_disp = py_quad.dispersion(make_coordinate(pyegret, delta=delta), ds=0.125)
         cpp_disp = make_quad(cppegret, k1).dispersion(make_coordinate(cppegret, delta=delta), ds=0.125)
+        assert_close(expected, 0.0, atol=1.0e-9, err_msg=f"map depends on delta={delta} k1={k1}")
         assert_close(py_disp, expected, atol=1.0e-9, err_msg=f"py dispersion delta={delta} k1={k1}")
         assert_close(cpp_disp, expected, atol=1.0e-9, err_msg=f"cpp dispersion delta={delta} k1={k1}")
         print(f"delta={delta:+.1f} k1={k1:+.1f}: eta_x = {float(py_disp[0]):.6e} m (pyegret), "
               f"{float(cpp_disp[0]):.6e} m (cppegret)")
-print("Case 18 passed: dispersion at nonzero delta matches the momentum derivative, both backends")
+print("Case 18 passed: additive dispersion is zero at nonzero delta, both backends")
 
 
 # %% [markdown]

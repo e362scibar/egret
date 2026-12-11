@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -43,8 +43,8 @@
 # - `egret.python.Drift` (pure-Python reference)
 # - `egret.cpp.Drift` (C++ backend wrapper)
 #
-# Each result is also checked against the analytic drift map, `x -> x + L x'`, `s -> s + L`,
-# and `cov -> M cov M^T`. Synthetic fixtures are used (no SPring-8-II lattice).
+# Each result is also checked against the analytic canonical drift map, `x -> x + L px`, `s -> s + L`
+# (`z` and `delta` unchanged in the strict second-order Hamiltonian), and `cov -> M cov M^T`. Synthetic fixtures are used (no SPring-8-II lattice).
 
 # %%
 from __future__ import annotations
@@ -74,26 +74,27 @@ except Exception:  # pragma: no cover - fallback for non-IPython execution
 LENGTH = 1.5
 ATOL = 1.0e-12
 METHODS = ("midpoint", "rk4", "symplectic1", "symplectic2", "symplectic4")
-COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4])  # x, x', y, y'
-S0 = 0.25
 Z0 = -0.02
 DELTA0 = 3.0e-4
+COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, Z0, DELTA0])  # x, px, y, py, z, delta
+S0 = 0.25
+STATE_DIM = 6
 # Uncoupled Twiss covariance with unit determinant in each plane: [[beta, -alpha], [-alpha, gamma]]
 COV = np.zeros((4, 4))
 COV[0:2, 0:2] = np.array([[5.0, -0.3], [-0.3, 1.09 / 5.0]])
 COV[2:4, 2:4] = np.array([[3.0, 0.1], [0.1, 1.01 / 3.0]])
-DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4])  # eta_x, eta_x', eta_y, eta_y'
+DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4, 3.0e-5, 0.0])  # eta_x, eta_px, eta_y, eta_py, eta_z, 0
 
 
 def analytic_drift_matrix(length: float) -> np.ndarray:
-    tmat = np.eye(4)
+    tmat = np.eye(STATE_DIM)
     tmat[0, 1] = length
     tmat[2, 3] = length
     return tmat
 
 
 def make_coordinate(module, vector: np.ndarray = COORD_VECTOR, s: float = S0):
-    return module.Coordinate(vector.copy(), s, Z0, DELTA0)
+    return module.Coordinate(vector.copy(), s)
 
 
 def make_drift(module, **kwargs):
@@ -169,13 +170,12 @@ print("Case 2 passed: transfer matrix parity; tilt, offsets, and method do not c
 # ## Case 3: transfer matrix array parity along the element
 
 # %%
-# The array is indexed N-first: shape (N, 4, 4), as used by EnvelopeArray.transport.
-# The Python docstring says (4, 4, N); this is a documentation mismatch.
-# A step of 0.4 with the endpoint gives five points, so N is distinguishable from 4 in both layouts.
+# The array is indexed N-first: shape (N, 6, 6), as used by EnvelopeArray.transport.
+# A step of 0.4 with the endpoint gives five points, so N is distinguishable from 6 in both layouts.
 for endpoint in (True, False):
-    py_arr, py_s = make_drift(pyegret).transfer_matrix_array(ds=0.4, endpoint=endpoint)
-    cpp_arr, cpp_s = make_drift(cppegret).transfer_matrix_array(ds=0.4, endpoint=endpoint)
-    assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), 4, 4)
+    py_arr, py_s = make_drift(pyegret).transfer_matrix_array(make_coordinate(pyegret), ds=0.4, endpoint=endpoint)
+    cpp_arr, cpp_s = make_drift(cppegret).transfer_matrix_array(make_coordinate(cppegret), ds=0.4, endpoint=endpoint)
+    assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), STATE_DIM, STATE_DIM)
     assert_close(py_s, cpp_s, err_msg=f"s endpoint={endpoint}")
     assert_close(py_arr, cpp_arr, err_msg=f"tmat array endpoint={endpoint}")
     for k, s_val in enumerate(py_s):
@@ -192,6 +192,8 @@ expected_vector = np.array([
     COORD_VECTOR[1],
     COORD_VECTOR[2] + LENGTH * COORD_VECTOR[3],
     COORD_VECTOR[3],
+    Z0,
+    DELTA0,
 ])
 
 py_out, _, _ = make_drift(pyegret).transfer(make_coordinate(pyegret))
@@ -218,7 +220,8 @@ print("Case 4 passed: coordinate transfer parity, analytic map, and offset invar
 # ## Case 5: envelope transfer parity and the analytic covariance map
 
 # %%
-expected_cov = analytic_drift_matrix(LENGTH) @ COV @ analytic_drift_matrix(LENGTH).T
+transverse_tmat = analytic_drift_matrix(LENGTH)[:4, :4]  # Envelope receives the 4x4 block
+expected_cov = transverse_tmat @ COV @ transverse_tmat.T
 
 py_env = pyegret.Envelope(cov=COV.copy(), s=S0)
 cpp_env = cppegret.Envelope(cov=COV.copy(), s=S0)
@@ -242,6 +245,8 @@ expected_disp = np.array([
     DISP_VECTOR[1],
     DISP_VECTOR[2] + LENGTH * DISP_VECTOR[3],
     DISP_VECTOR[3],
+    DISP_VECTOR[4],
+    0.0,
 ])
 py_disp = pyegret.Dispersion(DISP_VECTOR.copy(), S0)
 cpp_disp = cppegret.Dispersion(DISP_VECTOR.copy(), S0)
@@ -265,6 +270,7 @@ cpp_arr, _, _ = make_drift(cppegret).transfer_array(make_coordinate(cppegret), d
 assert len(py_arr) == len(cpp_arr)
 assert_close(py_arr.s, cpp_arr.s, err_msg="array s")
 assert_close(py_arr.vector, cpp_arr.vector, err_msg="array vector")
+assert np.asarray(py_arr.vector).shape == (STATE_DIM, len(py_arr))
 expected_x = COORD_VECTOR[0] + (np.asarray(py_arr.s) - S0) * COORD_VECTOR[1]
 assert_close(py_arr.x, expected_x, err_msg="array x analytic")
 

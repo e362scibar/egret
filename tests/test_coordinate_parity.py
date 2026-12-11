@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -70,10 +70,19 @@ except Exception:  # pragma: no cover - fallback for non-IPython execution
 
 
 # %%
+STATE_DIM = 6
+COORD_S = 12.5
+INPUT_VECTOR = np.array([1.0e-3, -2.0e-4, 3.0e-3, -4.0e-4, -0.03, 2.5e-4])  # x, px, y, py, z, delta
+XP_SET = 2.0e-3
+YP_SET = -3.0e-3
+
+
 def snapshot(coord) -> dict[str, np.ndarray | float]:
     return {
         "vector": np.array(coord.vector, dtype=float).copy(),
         "s": float(coord.s),
+        "xp": float(coord.xp),
+        "yp": float(coord.yp),
         "z": float(coord.z),
         "delta": float(coord.delta),
     }
@@ -82,12 +91,12 @@ def snapshot(coord) -> dict[str, np.ndarray | float]:
 def assert_snapshot_equal(left: dict, right: dict, atol: float = 1.0e-14) -> None:
     np.testing.assert_allclose(left["vector"], right["vector"], atol=atol, rtol=0.0)
     np.testing.assert_allclose(left["s"], right["s"], atol=atol, rtol=0.0)
-    np.testing.assert_allclose(left["z"], right["z"], atol=atol, rtol=0.0)
-    np.testing.assert_allclose(left["delta"], right["delta"], atol=atol, rtol=0.0)
+    for key in ("xp", "yp", "z", "delta"):
+        np.testing.assert_allclose(left[key], right[key], atol=atol, rtol=0.0, err_msg=key)
 
 
 def plot_vector_parity(py_vector: np.ndarray, cpp_vector: np.ndarray, title: str) -> None:
-    labels = ["x", "xp", "y", "yp"]
+    labels = ["x", "px", "y", "py", "z", "delta"]
     indices = np.arange(len(labels), dtype=float)
     width = 0.35
 
@@ -109,6 +118,7 @@ def plot_vector_parity(py_vector: np.ndarray, cpp_vector: np.ndarray, title: str
 py_default = pyegret.Coordinate()
 cpp_default = cppegret.Coordinate()
 assert_snapshot_equal(snapshot(py_default), snapshot(cpp_default))
+np.testing.assert_allclose(snapshot(py_default)["vector"], np.zeros(STATE_DIM), atol=1.0e-14, rtol=0.0)
 display({"case1_py_snapshot": snapshot(py_default), "case1_cpp_snapshot": snapshot(cpp_default)})
 plot_vector_parity(snapshot(py_default)["vector"], snapshot(cpp_default)["vector"], "Case 1 vector parity")
 print("Case 1 passed: default constructor parity")
@@ -118,18 +128,21 @@ print("Case 1 passed: default constructor parity")
 # ## Case 2: constructor parity + defensive copy from input vector
 
 # %%
-input_vector_py = np.array([1.0e-3, -2.0e-4, 3.0e-3, -4.0e-4], dtype=float)
-input_vector_cpp = input_vector_py.copy()
+input_vector_py = INPUT_VECTOR.copy()
+input_vector_cpp = INPUT_VECTOR.copy()
 
-py_coord = pyegret.Coordinate(input_vector_py, s=12.5, z=-0.03, delta=2.5e-4)
-cpp_coord = cppegret.Coordinate(input_vector_cpp, s=12.5, z=-0.03, delta=2.5e-4)
+py_coord = pyegret.Coordinate(input_vector_py, COORD_S)
+cpp_coord = cppegret.Coordinate(input_vector_cpp, COORD_S)
 
 input_vector_py[0] = 999.0
 input_vector_cpp[0] = 999.0
 
 assert_snapshot_equal(snapshot(py_coord), snapshot(cpp_coord))
-assert not np.isclose(py_coord.vector[0], 999.0)
-assert not np.isclose(cpp_coord.vector[0], 999.0)
+np.testing.assert_allclose(py_coord.vector, INPUT_VECTOR, atol=1.0e-14, rtol=0.0)
+np.testing.assert_allclose(cpp_coord.vector, INPUT_VECTOR, atol=1.0e-14, rtol=0.0)
+delta = INPUT_VECTOR[5]
+for coord in (py_coord, cpp_coord):
+    np.testing.assert_allclose([coord.xp, coord.yp], INPUT_VECTOR[[1, 3]] / (1.0 + delta), atol=1.0e-14, rtol=0.0)
 display({"case2_py_snapshot": snapshot(py_coord), "case2_cpp_snapshot": snapshot(cpp_coord)})
 plot_vector_parity(snapshot(py_coord)["vector"], snapshot(cpp_coord)["vector"], "Case 2 vector parity")
 print("Case 2 passed: constructor parity and defensive copy")
@@ -148,6 +161,22 @@ assert cpp_copy is not cpp_coord
 display({"case3_py_copy_snapshot": snapshot(py_copy), "case3_cpp_copy_snapshot": snapshot(cpp_copy)})
 plot_vector_parity(snapshot(py_copy)["vector"], snapshot(cpp_copy)["vector"], "Case 3 copy vector parity")
 print("Case 3 passed: copy parity and distinct instance")
+
+
+# %% [markdown]
+# ## Case 4: angle setters store momenta using the current `delta`
+
+# %%
+py_angle = pyegret.Coordinate(INPUT_VECTOR.copy(), COORD_S)
+cpp_angle = cppegret.Coordinate(INPUT_VECTOR.copy(), COORD_S)
+for coord in (py_angle, cpp_angle):
+    coord.xp = XP_SET
+    coord.yp = YP_SET
+    np.testing.assert_allclose(coord.px, XP_SET * (1.0 + INPUT_VECTOR[5]), atol=1.0e-14, rtol=0.0)
+    np.testing.assert_allclose(coord.py, YP_SET * (1.0 + INPUT_VECTOR[5]), atol=1.0e-14, rtol=0.0)
+    np.testing.assert_allclose([coord.xp, coord.yp], [XP_SET, YP_SET], atol=1.0e-14, rtol=0.0)
+assert_snapshot_equal(snapshot(py_angle), snapshot(cpp_angle))
+print("Case 4 passed: angle setters parity")
 
 
 # %% [markdown]

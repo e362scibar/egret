@@ -120,7 +120,7 @@ public:
     }
 
     // Calculate dipole and quadrupole field strengths.
-    // (x'+jy' = - k0 L - k1 L x + j k1 L y)
+    // (dpx + j dpy = - k0 - k1 (x - j y) per unit length)
     std::tuple<std::complex<double>, std::complex<double>>
     get_k(const Coordinate &cood) const noexcept override;
 

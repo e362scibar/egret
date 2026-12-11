@@ -87,6 +87,7 @@ add_library(egret_core STATIC
   src/element.cpp
   src/drift.cpp
   src/steering.cpp
+  src/linear_magnet_util.cpp
   src/dipole.cpp
   src/quadrupole.cpp
   src/nonlinearmultipole.cpp

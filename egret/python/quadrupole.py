@@ -28,6 +28,7 @@ from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
+from .linear_magnet_util import STATE_DIM, PlaneStrength, linear_magnet_map, rotation6
 import numpy as np
 import numpy.typing as npt
 from typing import Final, Tuple
@@ -165,211 +166,69 @@ class Quadrupole(QuadruopoleABC, Element):
         '''
         return abs(self._k1) < K1_IGNORE_THRESHOLD
 
-    def _kick_at(self, delta: float) -> Tuple[float, float]:
+    def rotation_matrix(self) -> npt.NDArray[np.floating]:
         '''
-        Steering kick angles at a relative momentum deviation [rad]. The kick scales as 1 / (1 + delta).
-
-        Args:
-            delta float: Relative momentum deviation of the particle.
+        Rotation matrix of the quadrupole acting on (x, y) and (px, py) (identity on z and delta).
 
         Returns:
-            Tuple[float, float]: Horizontal and vertical kick angles [rad].
+            npt.NDArray[np.floating]: 6x6 rotation matrix.
         '''
-        scale = 1. / (1. + delta)
-        return self._kick_x * scale, self._kick_y * scale
+        return rotation6(self._tilt)
 
-    @staticmethod
-    def _block(tmat: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+    def _steering_force(self) -> Tuple[float, float]:
         '''
-        The (x', y') x (x, y) block of a 4x4 transfer matrix.
+        Constant canonical force (fx, fy) in the frame rotated by the tilt that realizes the steering kick.
 
-        Args:
-            tmat npt.NDArray[np.floating]: 4x4 transfer matrix.
+        The kick is produced by a transverse offset c of the magnetic center, fixed at the reference momentum so that
+        a particle entering on axis at delta = 0 leaves with the angle change +kick. In the rotated frame the force is
+        f = diag(k1, -k1) R c with c = -B^-1 kick, where B is the (px, py) x (x, y) block of the transfer matrix.
+        For a negligible gradient the kick is a uniform force kick / L. A zero-length quadrupole has no kick.
 
         Returns:
-            npt.NDArray[np.floating]: 2x2 block.
-        '''
-        return np.array([[tmat[1, 0], tmat[1, 2]], [tmat[3, 0], tmat[3, 2]]])
-
-    def _steering_offset(self) -> npt.NDArray[np.floating]:
-        '''
-        Transverse offset of the magnetic center that realizes the steering kick [m], as a vector (x, y).
-
-        The offset is a mechanical displacement and does not depend on the momentum: it is evaluated once at the
-        reference momentum (delta = 0). A particle entering on axis then leaves with an angle change of +kick at
-        delta = 0, and with the change of k1 at other momenta. The offset is c = -B^-1 kick, where B is the
-        (x', y') x (x, y) block of the transfer matrix. Returns zeros for a negligible gradient or no kick.
-
-        Returns:
-            npt.NDArray[np.floating]: Offset (x, y) [m].
+            Tuple[float, float]: Force (fx, fy) [1/m] in the rotated frame.
 
         Raises:
             ValueError: If the transfer block is singular and a kick is requested.
         '''
         kick = np.array([self._kick_x, self._kick_y])
-        if self._is_zero_gradient() or not np.any(kick) or self._length == 0.:
-            return np.zeros(2)
-        block = self._block(self._matrix(self._length, 0.))
+        if not np.any(kick) or self._length == 0.:
+            return 0., 0.
+        rmat = self.rotation_matrix()
+        if self._is_zero_gradient():
+            force = rmat[0:4:2, 0:4:2] @ (kick / self._length)
+            return float(force[0]), float(force[1])
+        strength_x, strength_y = PlaneStrength(k=self._k1), PlaneStrength(k=-self._k1)
+        _, jac = linear_magnet_map(np.zeros(STATE_DIM), np.array([self._length]), strength_x, strength_y, self._tilt)
+        block = jac[0][1:4:2, 0:3:2]
         if abs(np.linalg.det(block)) < K1_IGNORE_THRESHOLD:
             raise ValueError('Steering kick cannot be realized: the quadrupole transfer block is singular.')
-        return -np.linalg.solve(block, kick)
+        offset = -np.linalg.solve(block, kick)
+        force = np.array([self._k1, -self._k1]) * (rmat[0:4:2, 0:4:2] @ offset)
+        return float(force[0]), float(force[1])
 
-    def _distributed_kick(self, s: npt.NDArray[np.floating], delta: float) -> npt.NDArray[np.floating]:
+    def _plane_strengths(self) -> Tuple[PlaneStrength, PlaneStrength]:
         '''
-        Distributed dipole kick accumulated over the first s meters, for a negligible gradient.
-
-        The angle changes by kick * s / L and the position by kick * s^2 / (2 L), at the given momentum.
-        A zero-length quadrupole has no kick.
-
-        Args:
-            s npt.NDArray[np.floating]: Longitudinal positions inside the element [m].
-            delta float: Relative momentum deviation of the particle.
+        Plane strengths of the quadrupole in the frame rotated by the tilt.
 
         Returns:
-            npt.NDArray[np.floating]: Array of shape (N, 4) [x, x', y, y'] added to the drifted coordinates.
+            Tuple[PlaneStrength, PlaneStrength]: Horizontal and vertical strengths.
         '''
-        if self._length == 0.:
-            return np.zeros((len(s), 4))
-        kick_x, kick_y = self._kick_at(delta)
-        return np.column_stack([0.5 * kick_x * s**2 / self._length, kick_x * s / self._length,
-                                0.5 * kick_y * s**2 / self._length, kick_y * s / self._length])
-
-    def transfer_array(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                       ds: float = 0.1, endpoint: bool = True, method='symplectic4') \
-        -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
-        '''
-        Calculate the coordinate, envelope, and dispersion arrays along the quadrupole magnet.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            evlp0 Envelope: Initial beam envelope (optional).
-            disp0 Dispersion: Initial dispersion (optional).
-            ds float: Maximum step size [m].
-            endpoint bool: If True, include the endpoint.
-            method str: Integration method. (Not used in the Quadrupole class.)
-
-        Returns:
-            CoordinateArray: Coordinate array along the element.
-            EnvelopeArray: Beam envelope array along the element (if evlp0 is provided).
-            DispersionArray: Dispersion array along the element (if disp0 is provided).
-        '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
-        steer_x, steer_y = self._steering_offset()
-        cood.x -= self._dx + steer_x
-        cood.y -= self._dy + steer_y
-        relative = cood.vector.copy()
-        tmat_array, s = self.transfer_matrix_array(cood, ds, endpoint, method)
-        vector = np.einsum('nij,j->ni', tmat_array, relative)
-        if self._is_zero_gradient():
-            vector = vector + self._distributed_kick(s, cood.delta)
-        vector[:, 0] += self._dx + steer_x
-        vector[:, 2] += self._dy + steer_y
-        cood1 = CoordinateArray(vector.T, s + cood0.s, np.full_like(s, cood0.z), np.full_like(s, cood0.delta))
-        if evlp is not None:
-            evlp1 = EnvelopeArray.transport(evlp, tmat_array, s)
-        else:
-            evlp1 = None
-        if disp is not None:
-            disp_array = np.zeros((4, len(s)))
-            for i, s_i in enumerate(s):
-                disp_array[:, i] = tmat_array[i] @ disp.vector \
-                    + self._dispersion_at(relative, s_i, cood.delta)
-            disp1 = DispersionArray(disp_array, s + disp.s)
-        else:
-            disp1 = None
-        cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
-        return cood1, evlp1, disp1
-
-    def transfer(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1, method='symplectic4') \
-        -> Tuple[Coordinate, Envelope, Dispersion]:
-        '''
-        Calculate the coordinate, envelope, and dispersion after the quadrupole magnet.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            evlp0 Envelope: Initial beam envelope (optional).
-            disp0 Dispersion: Initial dispersion (optional).
-            ds float: Maximum step size [m] for integration.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
-
-        Returns:
-            Coordinate: Coordinate after the element.
-            Envelope: Beam envelope after the element (if evlp0 is provided).
-            Dispersion: Dispersion after the element (if disp0 is provided).
-        '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
-        steer_x, steer_y = self._steering_offset()
-        cood.x -= self._dx + steer_x
-        cood.y -= self._dy + steer_y
-        tmat = self._matrix(self._length, cood.delta)
-        cood1vec = np.dot(tmat, cood.vector)
-        if self._is_zero_gradient():
-            cood1vec = cood1vec + self._distributed_kick(np.array([self._length]), cood.delta)[0]
-        cood1 = Coordinate(cood1vec, cood.s + self._length, cood.z, cood.delta)
-        if evlp is not None:
-            evlp1 = evlp.copy()
-            evlp1.transfer(tmat, self._length)
-        else:
-            evlp1 = None
-        if disp is not None:
-            disp1 = disp.copy()
-            disp1vec = np.dot(tmat, disp1.vector) + self._dispersion_at(cood.vector, self._length, cood.delta)
-            disp1 = Dispersion(disp1vec, disp1.s + self._length)
-        else:
-            disp1 = None
-        # Restore the element and steering offsets, then apply the drift for the longitudinal offset
-        cood1.x += self._dx + steer_x
-        cood1.y += self._dy + steer_y
-        cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
-        return cood1, evlp1, disp1
-
-    def rotation_matrix(self) -> npt.NDArray[np.floating]:
-        '''
-        Rotation matrix of the quadrupole.
-
-        Returns:
-            npt.NDArray[np.floating]: 4x4 rotation matrix.
-        '''
-        if self._tilt == 0.:
-            return np.eye(4)
-        ct = np.cos(self._tilt)
-        st = np.sin(self._tilt)
-        rmat = np.array([[ct, 0., st, 0.],
-                         [0., ct, 0., st],
-                         [-st, 0., ct, 0.],
-                         [0., -st, 0., ct]])
-        return rmat
+        force_x, force_y = self._steering_force()
+        return PlaneStrength(k=self._k1, f=force_x), PlaneStrength(k=-self._k1, f=force_y)
 
     def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
-        Transfer matrix of the quadrupole.
+        Transfer matrix (Jacobian of the map at cood0) of the quadrupole.
 
         Args:
-            cood0 Coordinate: Initial coordinate.
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration. (Not used in the Quadrupole class.)
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Quadrupole class.)
+            method str: Integration method. (Not used in the Quadrupole class.)
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        delta = 0. if cood0 is None else cood0.delta
-        return self._matrix(self._length, delta)
-        sqrtk = np.sqrt(np.abs(k))
-        psi = sqrtk * self._length
-        cospsi, sinpsi = np.cos(psi), np.sin(psi)
-        coshpsi, sinhpsi = np.cosh(psi), np.sinh(psi)
-        mf = np.array([[cospsi, sinpsi/sqrtk], [-sqrtk*sinpsi, cospsi]])
-        md = np.array([[coshpsi, sinhpsi/sqrtk], [sqrtk*sinhpsi, coshpsi]])
-        if k < 0.: # defocusing quadrupole
-            tmat[0:2, 0:2] = md
-            tmat[2:4, 2:4] = mf
-        else: # focusing quadrupole
-            tmat[0:2, 0:2] = mf
-            tmat[2:4, 2:4] = md
-        if self._tilt != 0.:
-            rmat = self.rotation_matrix()
-            tmat = rmat.T @ tmat @ rmat
-        return tmat
+        return self._map(cood0, np.array([self._length]))[1][0]
 
     def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
@@ -377,209 +236,75 @@ class Quadrupole(QuadruopoleABC, Element):
         Transfer matrix array along the quadrupole.
 
         Args:
-            cood0 Coordinate: Initial coordinate. (Not used in the Quadrupole class.)
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Quadrupole class.)
-        Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
-            npt.NDArray[np.floating]: Longitudinal positions [m].
-        '''
-        delta = 0. if cood0 is None else cood0.delta
-        k = self._k1 / (1. + delta)
-        s = self.s_array(ds, endpoint)
-        tmat = np.repeat(np.eye(4)[np.newaxis,:,:], len(s), axis=0)
-        if k == 0.: # drift
-            tmat[:,0,1] = s
-            tmat[:,2,3] = s
-            return tmat, s
-        sqrtk = np.sqrt(np.abs(k))
-        psi = sqrtk * s
-        cospsi, sinpsi = np.cos(psi), np.sin(psi)
-        coshpsi, sinhpsi = np.cosh(psi), np.sinh(psi)
-        mf = np.array([[cospsi, sinpsi/sqrtk], [-sqrtk*sinpsi, cospsi]]).transpose(2,0,1)
-        md = np.array([[coshpsi, sinhpsi/sqrtk], [sqrtk*sinhpsi, coshpsi]]).transpose(2,0,1)
-        if k < 0.: # defocusing quadrupole
-            tmat[:,0:2,0:2] = md
-            tmat[:,2:4,2:4] = mf
-        else: # focusing quadrupole
-            tmat[:,0:2,0:2] = mf
-            tmat[:,2:4,2:4] = md
-        if self._tilt != 0.:
-            rmat = self.rotation_matrix()
-            tmat = np.einsum('ji,njk,kl->nil', rmat, tmat, rmat)
-        return tmat, s
-
-    def dispersion(self, cood0: Coordinate, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
-        '''
-        Additive dispersion vector of the quadrupole.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            ds float: Maximum step size for integration [m]. (Not used in this method.)
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Quadrupole class.)
+            method str: Integration method. (Not used in the Quadrupole class.)
 
         Returns:
-            npt.NDArray[np.floating]: 4-element dispersion vector [eta_x, eta'_x, eta_y, eta'_y].
-        '''
-        cood, _, _ = self.drift_transfer(self._ds, cood0)
-        steer = self._steering_offset()
-        return self._dispersion_at(self._relative_vector(cood, steer), self._length, cood0.delta)
-
-    def _relative_vector(self, cood: Coordinate, steer: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
-        '''
-        Coordinate vector relative to the magnetic center: the element offset and the steering offset are removed.
-
-        Args:
-            cood Coordinate: Coordinate at the entrance of the quadrupole (after the longitudinal offset).
-            steer npt.NDArray[np.floating]: Steering offset (x, y) [m].
-
-        Returns:
-            npt.NDArray[np.floating]: Vector [x, x', y, y'] relative to the magnetic center.
-        '''
-        vector = cood.vector.copy()
-        vector[0] -= self._dx + steer[0]
-        vector[2] -= self._dy + steer[1]
-        return vector
-
-    def _matrix(self, length: float, delta: float) -> npt.NDArray[np.floating]:
-        '''
-        Transfer matrix of a quadrupole section of the given length at a relative momentum deviation.
-
-        Args:
-            length float: Length of the section [m].
-            delta float: Relative momentum deviation.
-
-        Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
-        '''
-        k = self._k1 / (1. + delta)
-        tmat = np.eye(4)
-        if np.abs(k) == 0.: # drift
-            tmat[0, 1] = length
-            tmat[2, 3] = length
-            return tmat
-        sqrtk = np.sqrt(np.abs(k))
-        psi = sqrtk * length
-        cospsi, sinpsi = np.cos(psi), np.sin(psi)
-        coshpsi, sinhpsi = np.cosh(psi), np.sinh(psi)
-        mf = np.array([[cospsi, sinpsi/sqrtk], [-sqrtk*sinpsi, cospsi]])
-        md = np.array([[coshpsi, sinhpsi/sqrtk], [sqrtk*sinhpsi, coshpsi]])
-        if k < 0.: # defocusing quadrupole
-            tmat[0:2, 0:2] = md
-            tmat[2:4, 2:4] = mf
-        else: # focusing quadrupole
-            tmat[0:2, 0:2] = mf
-            tmat[2:4, 2:4] = md
-        if self._tilt != 0.:
-            rmat = self.rotation_matrix()
-            tmat = rmat.T @ tmat @ rmat
-        return tmat
-
-    def _matrix_derivative(self, length: float, delta: float) -> npt.NDArray[np.floating]:
-        '''
-        Derivative of the transfer matrix with respect to the relative momentum deviation.
-
-        Args:
-            length float: Length of the section [m].
-            delta float: Relative momentum deviation.
-
-        Returns:
-            npt.NDArray[np.floating]: 4x4 matrix dM / d(delta).
-        '''
-        return np.column_stack([self._dispersion_vector(unit, length, delta) for unit in np.eye(4)])
-
-    def _dispersion_at(self, vector: npt.NDArray[np.floating], length: float, delta: float) -> npt.NDArray[np.floating]:
-        '''
-        Additive dispersion of a section of the given length, for a vector relative to the magnetic center.
-
-        The steering offset is fixed at its reference value, so the map is M(delta) (v - c) + c and its derivative
-        with respect to delta is M'(delta) (v - c). For a negligible gradient the distributed kick scales as
-        1 / (1 + delta), which adds -kick / (1 + delta) to the derivative.
-
-        Args:
-            vector npt.NDArray[np.floating]: Vector [x, x', y, y'] relative to the element and steering offsets.
-            length float: Length of the section [m].
-            delta float: Relative momentum deviation.
-
-        Returns:
-            npt.NDArray[np.floating]: 4-element dispersion vector.
-        '''
-        disp = self._dispersion_vector(vector, length, delta)
-        if self._is_zero_gradient():
-            disp = disp - self._distributed_kick(np.array([length]), delta)[0] / (1. + delta)
-        return disp
-
-    def _dispersion_vector(self, vector: npt.NDArray[np.floating], length: float, delta: float) \
-        -> npt.NDArray[np.floating]:
-        '''
-        Dispersion of a quadrupole section of the given length, for a vector relative to the magnetic center.
-
-        Args:
-            vector npt.NDArray[np.floating]: Vector [x, x', y, y'] relative to the magnetic center.
-            length float: Length of the quadrupole section [m].
-            delta float: Relative momentum deviation of the particle.
-
-        Returns:
-            npt.NDArray[np.floating]: 4-element dispersion vector [eta_x, eta'_x, eta_y, eta'_y].
-        '''
-        k = self._k1 / (1. + delta)
-        disp = np.zeros(4)
-        if abs(k) < K1_IGNORE_THRESHOLD:
-            return disp
-        sqrtk = np.sqrt(np.abs(k))
-        psi = sqrtk * length
-        cospsi, sinpsi = np.cos(psi), np.sin(psi)
-        coshpsi, sinhpsi = np.cosh(psi), np.sinh(psi)
-        Mf1 = np.array([[sinpsi, -cospsi/sqrtk], [sqrtk*cospsi, sinpsi]]) * 0.5 * length * sqrtk
-        Mf2 = np.array([[0., sinpsi/sqrtk], [sqrtk*sinpsi, 0.]]) * 0.5
-        Md1 = np.array([[-sinhpsi, -coshpsi/sqrtk], [-sqrtk*coshpsi, -sinhpsi]]) * 0.5 * length * sqrtk
-        Md2 = np.array([[0., sinhpsi/sqrtk], [-sqrtk*sinhpsi, 0.]]) * 0.5
-        if self._tilt == 0.:
-            if k < 0.: # defocusing quadrupole
-                disp[0:2] = np.dot(Md1 + Md2, vector[0:2])
-                disp[2:4] = np.dot(Mf1 + Mf2, vector[2:4])
-            else: # focusing quadrupole
-                disp[0:2] = np.dot(Mf1 + Mf2, vector[0:2])
-                disp[2:4] = np.dot(Md1 + Md2, vector[2:4])
-        else:
-            rmat = self.rotation_matrix()
-            M = np.zeros((4,4))
-            if k < 0.: # defocusing quadrupole
-                M[0:2,0:2] = Md1 + Md2
-                M[2:4,2:4] = Mf1 + Mf2
-            else: # focusing quadrupole
-                M[0:2,0:2] = Mf1 + Mf2
-                M[2:4,2:4] = Md1 + Md2
-            M_rot = rmat.T @ M @ rmat
-            disp = M_rot @ vector
-        # The blocks above equal -k dM/dk at k = k1 / (1 + delta). Since dk/ddelta = -k / (1 + delta),
-        # dM/ddelta = (blocks) / (1 + delta).
-        return disp / (1. + delta)
-
-    def dispersion_array(self, cood0: Coordinate, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
-        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
-        '''
-        Additive dispersion array along the quadrupole.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            ds float: Maximum step size [m].
-            endpoint bool: If True, include the endpoint.
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Quadrupole class.)
-
-        Returns:
-            npt.NDArray[np.floating]: Dispersion array of shape (4, N).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         s = self.s_array(ds, endpoint)
-        cood, _, _ = self.drift_transfer(self._ds, cood0)
-        steer = self._steering_offset()
-        vector = self._relative_vector(cood, steer)
-        disp = np.zeros((4, len(s)))
-        for i, s_i in enumerate(s):
-            disp[:, i] = self._dispersion_at(vector, s_i, cood0.delta)
-        return disp, s
+        return self._map(cood0, s)[1], s
+
+    def _map(self, cood0: Coordinate | None, s: npt.NDArray[np.floating]) -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Canonical vectors and Jacobians at the positions s, starting from cood0 (zero coordinate if None).
+
+        Args:
+            cood0 Coordinate | None: Initial coordinate in the element frame.
+            s npt.NDArray[np.floating]: Positions from the entrance [m].
+
+        Returns:
+            Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]: Vectors (6, N) and Jacobians (N, 6, 6).
+        '''
+        vec0 = np.zeros(STATE_DIM) if cood0 is None else cood0.vector
+        return self._map_vector(vec0, s)
+
+    def _map_vector(self, vec0: npt.NDArray[np.floating], s: npt.NDArray[np.floating]) -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Canonical vectors and Jacobians at the positions s, starting from the vector vec0.
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector in the element frame.
+            s npt.NDArray[np.floating]: Positions from the entrance [m].
+
+        Returns:
+            Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]: Vectors (6, N) and Jacobians (N, 6, 6).
+        '''
+        strength_x, strength_y = self._plane_strengths()
+        return linear_magnet_map(vec0, s, strength_x, strength_y, self._tilt)
+
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of the quadrupole.
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m] (not used in the Quadrupole class).
+            method str: Integration method (not used in the Quadrupole class).
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vector at the end of the quadrupole.
+        '''
+        return self._map_vector(vec0, np.array([self._length]))[0][:, 0]
+
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
+                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array along the quadrupole.
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m].
+            endpoint bool: If True, include the endpoint.
+            method str: Integration method (not used in the Quadrupole class).
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
+        '''
+        return self._map_vector(vec0, self.s_array(ds, endpoint))[0]
 
     def set_steering(self, kick_x: float = None, kick_y: float = None) -> None:
         '''

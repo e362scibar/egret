@@ -1,6 +1,6 @@
 /**
  * @file coordinate.hpp
- * @brief Class representing a particle coordinate in phase space
+ * @brief Class representing a particle coordinate in 6D phase space
  * @author Hirokazu Maesaka
  * @date 2025
  */
@@ -28,115 +28,71 @@
 
 #include <Eigen/Dense>
 
+#include "egret/state.hpp"
+
 namespace egret {
     class Coordinate;
 }
 
 /**
- * @brief Class representing a particle coordinate in phase space.
+ * @brief Class representing a particle coordinate in canonical 6D phase space (x, px, y, py, z, delta).
  */
 class egret::Coordinate {
 protected:
-    //! Particle coordinate vector: (x, xp, y, yp)
-    Eigen::Vector4d vector_;
-    //! Longitudinal position s, longitudinal displacement z, and relative momentum deviation delta
-    double s_, z_, delta_;
+    //! 6D vector (x, px, y, py, z, delta)
+    egret::Vector6d vector_;
+    //! Longitudinal position s along the reference orbit
+    double s_;
 
 public:
     /**
-     * @brief Construct a new Coordinate object.
-     * @param v Particle coordinate vector (x, xp, y, yp)
+     * @brief Construct the object.
+     * @param vector 6D vector (x, px, y, py, z, delta)
      * @param s Longitudinal position
-     * @param z Longitudinal displacement
-     * @param delta Relative momentum deviation
      */
-    Coordinate(const Eigen::Vector4d &vector=Eigen::Vector4d::Zero(),
-    const double s=0., const double z=0., const double delta=0.)
-        : vector_(vector), s_(s), z_(z), delta_(delta) {}
-    /**
-     * @brief Destroy the Coordinate object.
-     */
+    explicit Coordinate(const egret::Vector6d &vector = egret::Vector6d::Zero(), const double s = 0.0)
+        : vector_(vector), s_(s) {}
     virtual ~Coordinate() = default;
 
-    /**
-     * @brief Get the particle coordinate vector (x, xp, y, yp).
-     * @return const Eigen::Vector4d& Particle coordinate vector.
-     */
-    const Eigen::Vector4d& vector() const { return vector_; }
-    /**
-     * @brief Get the x coordinate.
-     * @return double x coordinate
-     */
-    double x() const { return vector_(0); }
-    /**
-     * @brief Get the x' coordinate.
-     * @return double x' coordinate
-     */
-    double xp() const { return vector_(1); }
-    /**
-     * @brief Get the y coordinate.
-     * @return double y coordinate
-     */
-    double y() const { return vector_(2); }
-    /**
-     * @brief Get the y' coordinate.
-     * @return double y' coordinate
-     */
-    double yp() const { return vector_(3); }
-    /**
-     * @brief Get the longitudinal position s.
-     * @return double Longitudinal position s
-     */
+    /// @brief Get the 6D vector.
+    const egret::Vector6d& vector() const { return vector_; }
+    /// @brief Get the longitudinal position s.
     double s() const { return s_; }
-    /**
-     * @brief Get the longitudinal displacement z.
-     * @return double Longitudinal displacement z
-     */
-    double z() const { return z_; }
-    /**
-     * @brief Get the relative momentum deviation delta.
-     * @return double Relative momentum deviation delta
-     */
-    double delta() const { return delta_; }
+    /// @brief Get x position [m].
+    double x() const { return vector_(0); }
+    /// @brief Get canonical momentum px/P0.
+    double px() const { return vector_(1); }
+    /// @brief Get y position [m].
+    double y() const { return vector_(2); }
+    /// @brief Get canonical momentum py/P0.
+    double py() const { return vector_(3); }
+    /// @brief Get longitudinal displacement z [m].
+    double z() const { return vector_(4); }
+    /// @brief Get canonical energy deviation delta.
+    double delta() const { return vector_(5); }
+    /// @brief Get x' = px/(1+delta) [rad].
+    double xp() const { return vector_(1) / (1.0 + vector_(5)); }
+    /// @brief Get y' = py/(1+delta) [rad].
+    double yp() const { return vector_(3) / (1.0 + vector_(5)); }
 
-    /**
-     * @brief Set the particle coordinate vector (x, xp, y, yp).
-     * @param vector Particle coordinate vector.
-     */
-    void vector(const Eigen::Vector4d &vector) { vector_ = vector; }
-    /**
-     * @brief Set the x coordinate.
-     * @param x x coordinate value
-     */
-    void x(const double x) { vector_(0) = x; }
-    /**
-     * @brief Set the x' coordinate.
-     * @param xp x' coordinate value
-     */
-    void xp(const double xp) { vector_(1) = xp; }
-    /**
-     * @brief Set the y coordinate.
-     * @param y y coordinate value
-     */
-    void y(const double y) { vector_(2) = y; }
-    /**
-     * @brief Set the y' coordinate.
-     * @param yp y' coordinate value
-     */
-    void yp(const double yp) { vector_(3) = yp; }
-    /**
-     * @brief Set the longitudinal position s.
-     * @param s longitudinal position s value
-     */
+    /// @brief Set the 6D vector.
+    void vector(const egret::Vector6d &vector) { vector_ = vector; }
+    /// @brief Set the longitudinal position s.
     void s(const double s) { s_ = s; }
-    /**
-     * @brief Set the longitudinal displacement z.
-     * @param z longitudinal displacement z value
-     */
-    void z(const double z) { z_ = z; }
-    /**
-     * @brief Set the relative momentum deviation delta.
-     * @param delta relative momentum deviation delta value
-     */
-    void delta(const double delta) { delta_ = delta; }
+    /// @brief Set x position [m].
+    void x(const double x) { vector_(0) = x; }
+    /// @brief Set canonical momentum px/P0.
+    void px(const double px) { vector_(1) = px; }
+    /// @brief Set y position [m].
+    void y(const double y) { vector_(2) = y; }
+    /// @brief Set canonical momentum py/P0.
+    void py(const double py) { vector_(3) = py; }
+    /// @brief Set longitudinal displacement z [m].
+    void z(const double z) { vector_(4) = z; }
+    /// @brief Set canonical energy deviation delta.
+    void delta(const double delta) { vector_(5) = delta; }
+    /// @brief Set x' = px/(1+delta) [rad] using the current delta.
+    void xp(const double xp) { vector_(1) = xp * (1.0 + vector_(5)); }
+    /// @brief Set y' = py/(1+delta) [rad] using the current delta.
+    void yp(const double yp) { vector_(3) = yp * (1.0 + vector_(5)); }
 };

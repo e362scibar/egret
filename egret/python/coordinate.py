@@ -23,172 +23,179 @@ from ..base.coordinate import Coordinate as CoordinateABC
 import numpy as np
 import numpy.typing as npt
 
+STATE_DIM = 6
+
 class Coordinate(CoordinateABC):
     '''
     Phase-space coordinates.
     '''
 
-    def __init__(self, vector: npt.NDArray[np.floating] = np.zeros(4),
-                 s: float = 0., z: float = 0., delta: float = 0.):
+    def __init__(self, vector: npt.NDArray[np.floating] | None = None, s: float = 0.0):
         '''
         Args:
-            vector npt.NDArray[np.floating]: 4D phase-space vector [x, x', y, y'].
+            vector npt.NDArray[np.floating]: 6D vector [x, px, y, py, z, delta]. Zeros if omitted.
             s float: Longitudinal position along the reference orbit [m].
-            z float: Longitudinal displacement [m].
-            delta float: Relative momentum deviation.
+
+        Raises:
+            ValueError: If vector does not have 6 elements.
         '''
+        if vector is None:
+            vector = np.zeros(STATE_DIM)
+        vector = np.asarray(vector, dtype=float)
+        if vector.shape != (STATE_DIM,):
+            raise ValueError(f"vector must have shape ({STATE_DIM},); got {vector.shape}.")
         self._vector = vector.copy()
         self._s = s
-        self._z = z
-        self._delta = delta
 
     @property
     def vector(self) -> npt.NDArray[np.floating]:
         '''
-        Returns:
-            npt.NDArray[np.floating]: 4D phase-space vector [x, x', y, y'].
+        6D vector [x, px, y, py, z, delta].
         '''
         return self._vector
 
     @property
     def s(self) -> float:
         '''
-        Returns:
-            float: Longitudinal position along the reference orbit [m].
+        Longitudinal position along the reference orbit [m].
         '''
         return self._s
 
     @property
-    def z(self) -> float:
-        '''
-        Returns:
-            float: Longitudinal displacement [m].
-        '''
-        return self._z
-
-    @property
-    def delta(self) -> float:
-        '''
-        Returns:
-            float: Relative momentum deviation.
-        '''
-        return self._delta
-
-    @property
     def x(self) -> float:
         '''
-        Returns:
-            float: Horizontal position [m].
+        Horizontal position [m].
         '''
         return self._vector[0]
 
     @property
-    def xp(self) -> float:
+    def px(self) -> float:
         '''
-        Returns:
-            float: Horizontal angle [rad].
+        Horizontal canonical momentum px/P0.
         '''
         return self._vector[1]
 
     @property
     def y(self) -> float:
         '''
-        Returns:
-            float: Vertical position [m].
+        Vertical position [m].
         '''
         return self._vector[2]
 
     @property
+    def py(self) -> float:
+        '''
+        Vertical canonical momentum py/P0.
+        '''
+        return self._vector[3]
+
+    @property
+    def z(self) -> float:
+        '''
+        Longitudinal displacement z = s - c t [m].
+        '''
+        return self._vector[4]
+
+    @property
+    def delta(self) -> float:
+        '''
+        Canonical energy deviation (E - E0)/(c P0).
+        '''
+        return self._vector[5]
+
+    @property
+    def xp(self) -> float:
+        '''
+        Horizontal angle x' = px/(1+delta) [rad].
+        '''
+        return self._vector[1] / (1.0 + self._vector[5])
+
+    @property
     def yp(self) -> float:
         '''
-        Returns:
-            float: Vertical angle [rad].
+        Vertical angle y' = py/(1+delta) [rad].
         '''
-        return self.vector[3]
+        return self._vector[3] / (1.0 + self._vector[5])
 
     @vector.setter
     def vector(self, vector: npt.NDArray[np.floating]) -> None:
         '''
-        Set 4D phase-space vector.
+        Set the 6D vector [x, px, y, py, z, delta].
 
-        Args:
-            vector npt.NDArray[np.floating]: 4D phase-space vector [x, x', y, y'].
+        Raises:
+            ValueError: If vector does not have 6 elements.
         '''
+        vector = np.asarray(vector, dtype=float)
+        if vector.shape != (STATE_DIM,):
+            raise ValueError(f"vector must have shape ({STATE_DIM},); got {vector.shape}.")
         self._vector = vector.copy()
 
     @s.setter
     def s(self, s: float) -> None:
         '''
-        Set longitudinal position along the reference orbit.
-
-        Args:
-            s float: Longitudinal position [m].
+        Set the longitudinal position [m].
         '''
         self._s = s
-
-    @z.setter
-    def z(self, z: float) -> None:
-        '''
-        Set longitudinal displacement.
-
-        Args:
-            z float: Longitudinal displacement [m].
-        '''
-        self._z = z
-
-    @delta.setter
-    def delta(self, delta: float) -> None:
-        '''
-        Set relative momentum deviation.
-
-        Args:
-            delta float: Relative momentum deviation.
-        '''
-        self._delta = delta
 
     @x.setter
     def x(self, x: float) -> None:
         '''
-        Set horizontal position.
-
-        Args:
-            x float: Horizontal position [m].
+        Set: Horizontal position [m].
         '''
         self._vector[0] = x
 
-    @xp.setter
-    def xp(self, xp: float) -> None:
+    @px.setter
+    def px(self, px: float) -> None:
         '''
-        Set horizontal angle.
-
-        Args:
-            xp float: Horizontal angle [rad].
+        Set: Horizontal canonical momentum px/P0.
         '''
-        self._vector[1] = xp
+        self._vector[1] = px
 
     @y.setter
     def y(self, y: float) -> None:
         '''
-        Set vertical position.
-
-        Args:
-            y float: Vertical position [m].
+        Set: Vertical position [m].
         '''
         self._vector[2] = y
+
+    @py.setter
+    def py(self, py: float) -> None:
+        '''
+        Set: Vertical canonical momentum py/P0.
+        '''
+        self._vector[3] = py
+
+    @z.setter
+    def z(self, z: float) -> None:
+        '''
+        Set: Longitudinal displacement z = s - c t [m].
+        '''
+        self._vector[4] = z
+
+    @delta.setter
+    def delta(self, delta: float) -> None:
+        '''
+        Set: Canonical energy deviation (E - E0)/(c P0).
+        '''
+        self._vector[5] = delta
+
+    @xp.setter
+    def xp(self, xp: float) -> None:
+        '''
+        Set Horizontal angle x' = px/(1+delta) [rad]. Uses the current delta.
+        '''
+        self._vector[1] = xp * (1.0 + self._vector[5])
 
     @yp.setter
     def yp(self, yp: float) -> None:
         '''
-        Set vertical angle.
-
-        Args:
-            yp float: Vertical angle [rad].
+        Set Vertical angle y' = py/(1+delta) [rad]. Uses the current delta.
         '''
-        self._vector[3] = yp
+        self._vector[3] = yp * (1.0 + self._vector[5])
 
     def copy(self) -> Coordinate:
         '''
         Returns:
-            Coordinate: A copy of the coordinate object.
+            Coordinate: A copy of the object.
         '''
-        return Coordinate(self._vector, self._s, self._z, self._delta)
+        return Coordinate(self._vector, self._s)

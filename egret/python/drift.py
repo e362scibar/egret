@@ -22,6 +22,7 @@ from __future__ import annotations
 from ..base.drift import Drift as DriftABC
 from .element import Element
 from .coordinate import Coordinate
+from .drift_util import drift_map, drift_jacobian
 import numpy as np
 import numpy.typing as npt
 from typing import Tuple
@@ -58,17 +59,17 @@ class Drift(DriftABC, Element):
 
     def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
-        Transfer matrix of the element.
+        Transfer matrix (Jacobian of the drift map) of the element.
 
         Args:
-            cood0 Coordinate: Initial coordinate (not used in the drift class).
+            cood0 Coordinate: Initial coordinate. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration. (not used in the drift class).
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}') (not used in the drift class).
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        return Drift.transfer_matrix_from_length(self._length)
+        return Drift.transfer_matrix_from_length(self._length, None if cood0 is None else cood0.vector)
 
     def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
@@ -76,35 +77,64 @@ class Drift(DriftABC, Element):
         Transfer matrix array along the element.
 
         Args:
-            cood0 Coordinate: Initial coordinate (not used in the drift class).
+            cood0 Coordinate: Initial coordinate. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}') (not used in the drift class).
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
-        return Drift.transfer_matrix_array_from_length(self._length, ds, endpoint)
+        return Drift.transfer_matrix_array_from_length(self._length, ds, endpoint, None if cood0 is None else cood0.vector)
+
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of the drift.
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m] (not used in the drift class).
+            method str: Integration method (not used in the drift class).
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vector at the end of the drift.
+        '''
+        return drift_map(self._length, vec0)
+
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
+                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array along the drift.
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m].
+            endpoint bool: If True, include the endpoint.
+            method str: Integration method (not used in the drift class).
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
+        '''
+        return drift_map(self.s_array(ds, endpoint), vec0)
 
     @classmethod
-    def transfer_matrix_from_length(cls, length: float) -> npt.NDArray[np.floating]:
+    def transfer_matrix_from_length(cls, length: float, vec0: npt.NDArray[np.floating] | None = None) -> npt.NDArray[np.floating]:
         '''
-        Transfer matrix of the drift space.
+        Transfer matrix (Jacobian of the drift map) of the drift space.
 
         Args:
             length float: Length of the drift space [m].
+            vec0 npt.NDArray[np.floating]: Initial canonical vector. Zero vector if omitted.
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        tmat = np.eye(4)
-        tmat[0, 1] = length
-        tmat[2, 3] = length
-        return tmat
+        return drift_jacobian(length, np.zeros(6) if vec0 is None else vec0)
 
     @classmethod
-    def transfer_matrix_array_from_length(cls, length: float, ds: float = 0.1, endpoint: bool = False) \
+    def transfer_matrix_array_from_length(cls, length: float, ds: float = 0.1, endpoint: bool = False,
+                                          vec0: npt.NDArray[np.floating] | None = None) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the drift space.
@@ -113,13 +143,11 @@ class Drift(DriftABC, Element):
             length float: Length of the drift space [m].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
+            vec0 npt.NDArray[np.floating]: Initial canonical vector. Zero vector if omitted.
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         s = cls.s_array_from_length(length, ds, endpoint)
-        tmat = np.repeat(np.eye(4)[np.newaxis,:,:], len(s), axis=0)
-        tmat[:,0,1] = s
-        tmat[:,2,3] = s
-        return tmat, s
+        return drift_jacobian(s, np.zeros(6) if vec0 is None else vec0), s

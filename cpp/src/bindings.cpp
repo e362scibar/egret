@@ -77,18 +77,38 @@ public:
     // Inherit parent constructor
     using Element::Element;
 
-    Eigen::Matrix4d transfer_matrix(const std::optional<Coordinate> &cood0,
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0,
         double ds, IntegrationMethod method) const noexcept(false) override {
         PYBIND11_OVERRIDE(
-            Eigen::Matrix4d, // return type
+            egret::Matrix6d, // return type
             Element, // parent class
             transfer_matrix, // python function name
             cood0, ds, method // arguments
         );
     }
 
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds,
+        IntegrationMethod method) const noexcept(false) override {
+        PYBIND11_OVERRIDE(
+            egret::Vector6d, // return type
+            Element, // parent class
+            map_vector, // python function name
+            vec0, ds, method // arguments
+        );
+    }
+
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds, bool endpoint,
+        IntegrationMethod method) const noexcept(false) override {
+        PYBIND11_OVERRIDE(
+            egret::Matrix6Xd, // return type
+            Element, // parent class
+            map_vector_array, // python function name
+            vec0, ds, endpoint, method // arguments
+        );
+    }
+
     // define return type tuple_of_tmat_array to prevent macro error
-    using tuple_of_tmat_array = std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>;
+    using tuple_of_tmat_array = std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>;
     tuple_of_tmat_array
     transfer_matrix_array(const std::optional<Coordinate> &cood0,
         double ds, bool endpoint, IntegrationMethod method) const noexcept(false) override {
@@ -100,10 +120,10 @@ public:
         );
     }
 
-    Eigen::Vector4d dispersion(const std::optional<Coordinate> &cood0, double ds,
+    egret::Vector6d dispersion(const std::optional<Coordinate> &cood0, double ds,
         IntegrationMethod method) const noexcept(false) override {
         PYBIND11_OVERRIDE(
-            Eigen::Vector4d, // return type
+            egret::Vector6d, // return type
             Element, // parent class
             dispersion, // python function name
             cood0, ds, method // arguments
@@ -111,7 +131,7 @@ public:
     }
 
     // define return type tuple_of_disp_array to prevent macro error
-    using tuple_of_disp_array = std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd>;
+    using tuple_of_disp_array = std::tuple<egret::Matrix6Xd, Eigen::ArrayXd>;
     tuple_of_disp_array
     dispersion_array(const std::optional<Coordinate> &cood0,
         double ds, bool endpoint, IntegrationMethod method) const noexcept(false) override {
@@ -247,57 +267,66 @@ PYBIND11_MODULE(cppegret, m) {
         .def("index_from_s", &egret::BaseArray::index_from_s, py::arg("s"));
 
     py::class_<egret::Coordinate>(m, "Coordinate")
-        .def(py::init<const Eigen::Vector4d&, double, double, double>(),
-            py::arg("vector") = Eigen::Vector4d::Zero(),
-            py::arg("s") = 0.0, py::arg("z") = 0.0, py::arg("delta") = 0.0)
+        .def(py::init<const egret::Vector6d&, double>(),
+            py::arg("vector") = egret::Vector6d::Zero(), py::arg("s") = 0.0)
         .def_property("vector",
-            static_cast<const Eigen::Vector4d&(egret::Coordinate::*)() const>(&egret::Coordinate::vector),
-            static_cast<void(egret::Coordinate::*)(const Eigen::Vector4d&)>(&egret::Coordinate::vector))
-        .def_property("x",
-            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::x),
-            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::x))
-        .def_property("xp",
-            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::xp),
-            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::xp))
-        .def_property("y",
-            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::y),
-            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::y))
-        .def_property("yp",
-            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::yp),
-            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::yp))
+            static_cast<const egret::Vector6d&(egret::Coordinate::*)() const>(&egret::Coordinate::vector),
+            static_cast<void(egret::Coordinate::*)(const egret::Vector6d&)>(&egret::Coordinate::vector))
         .def_property("s",
             static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::s),
             static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::s))
+        .def_property("x",
+            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::x),
+            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::x))
+        .def_property("px",
+            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::px),
+            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::px))
+        .def_property("y",
+            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::y),
+            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::y))
+        .def_property("py",
+            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::py),
+            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::py))
         .def_property("z",
             static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::z),
             static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::z))
         .def_property("delta",
             static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::delta),
-            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::delta));
+            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::delta))
+        .def_property("xp",
+            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::xp),
+            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::xp))
+        .def_property("yp",
+            static_cast<double(egret::Coordinate::*)() const>(&egret::Coordinate::yp),
+            static_cast<void(egret::Coordinate::*)(double)>(&egret::Coordinate::yp));
 
     py::class_<egret::CoordinateArray, egret::BaseArray, py::smart_holder>(m, "CoordinateArray")
-        .def(py::init<const Eigen::Matrix<double,4,Eigen::Dynamic>&,
-            const Eigen::ArrayXd&, const Eigen::ArrayXd&, const Eigen::ArrayXd&>(),
-            py::arg("vector_array"), py::arg("s_array"),
-            py::arg("z_array") = Eigen::ArrayXd(), py::arg("delta_array") = Eigen::ArrayXd())
+        .def(py::init<const egret::Matrix6Xd&, const Eigen::ArrayXd&>(),
+            py::arg("vector_array"), py::arg("s_array"))
         .def_property("vector_array",
-            static_cast<const Eigen::Matrix<double,4,Eigen::Dynamic>&(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::vector_array),
-            static_cast<void(egret::CoordinateArray::*)(const Eigen::Matrix<double,4,Eigen::Dynamic>&)>(&egret::CoordinateArray::vector_array))
-        .def_property("z_array",
-            static_cast<const Eigen::ArrayXd&(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::z_array),
-            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::z_array))
-        .def_property("delta_array",
-            static_cast<const Eigen::ArrayXd&(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::delta_array),
-            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::delta_array))
+            static_cast<const egret::Matrix6Xd&(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::vector_array),
+            static_cast<void(egret::CoordinateArray::*)(const egret::Matrix6Xd&)>(&egret::CoordinateArray::vector_array))
         .def_property("x_array",
             static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::x_array),
             static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::x_array))
-        .def_property("xp_array",
-            static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::xp_array),
-            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::xp_array))
+        .def_property("px_array",
+            static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::px_array),
+            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::px_array))
         .def_property("y_array",
             static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::y_array),
             static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::y_array))
+        .def_property("py_array",
+            static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::py_array),
+            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::py_array))
+        .def_property("z_array",
+            static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::z_array),
+            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::z_array))
+        .def_property("delta_array",
+            static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::delta_array),
+            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::delta_array))
+        .def_property("xp_array",
+            static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::xp_array),
+            static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::xp_array))
         .def_property("yp_array",
             static_cast<Eigen::ArrayXd(egret::CoordinateArray::*)() const>(&egret::CoordinateArray::yp_array),
             static_cast<void(egret::CoordinateArray::*)(const Eigen::ArrayXd&)>(&egret::CoordinateArray::yp_array))
@@ -389,46 +418,57 @@ PYBIND11_MODULE(cppegret, m) {
             py::arg("M_array"), py::arg("s_array"));
 
     py::class_<egret::Dispersion>(m, "Dispersion")
-        .def(py::init<const Eigen::Vector4d&, double>(),
-            py::arg("vector") = Eigen::Vector4d::Zero(),
-            py::arg("s") = 0.0)
+        .def(py::init<const egret::Vector6d&, double>(),
+            py::arg("vector") = egret::Vector6d::Zero(), py::arg("s") = 0.0)
         .def_property("vector",
-            static_cast<const Eigen::Vector4d&(egret::Dispersion::*)() const>(&egret::Dispersion::vector),
-            static_cast<void(egret::Dispersion::*)(const Eigen::Vector4d&)>(&egret::Dispersion::vector))
+            static_cast<const egret::Vector6d&(egret::Dispersion::*)() const>(&egret::Dispersion::vector),
+            static_cast<void(egret::Dispersion::*)(const egret::Vector6d&)>(&egret::Dispersion::vector))
         .def_property("s",
             static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::s),
             static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::s))
         .def_property("x",
             static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::x),
             static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::x))
-        .def_property("xp",
-            static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::xp),
-            static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::xp))
+        .def_property("px",
+            static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::px),
+            static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::px))
         .def_property("y",
             static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::y),
             static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::y))
-        .def_property("yp",
-            static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::yp),
-            static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::yp));
+        .def_property("py",
+            static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::py),
+            static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::py))
+        .def_property("z",
+            static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::z),
+            static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::z))
+        .def_property("delta",
+            static_cast<double(egret::Dispersion::*)() const>(&egret::Dispersion::delta),
+            static_cast<void(egret::Dispersion::*)(double)>(&egret::Dispersion::delta));
 
     py::class_<egret::DispersionArray, egret::BaseArray, py::smart_holder>(m, "DispersionArray")
-        .def(py::init<const Eigen::Matrix<double, 4, Eigen::Dynamic>&, const Eigen::ArrayXd&>(),
+        .def(py::init<const egret::Matrix6Xd&, const Eigen::ArrayXd&>(),
             py::arg("vector_array"), py::arg("s_array"))
         .def_property("vector_array",
-            static_cast<const Eigen::Matrix<double, 4, Eigen::Dynamic>&(egret::DispersionArray::*)() const>(&egret::DispersionArray::vector_array),
-            static_cast<void(egret::DispersionArray::*)(const Eigen::Matrix<double, 4, Eigen::Dynamic>&)>(&egret::DispersionArray::vector_array))
+            static_cast<const egret::Matrix6Xd&(egret::DispersionArray::*)() const>(&egret::DispersionArray::vector_array),
+            static_cast<void(egret::DispersionArray::*)(const egret::Matrix6Xd&)>(&egret::DispersionArray::vector_array))
         .def_property("x_array",
             static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::x_array),
             static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::x_array))
-        .def_property("xp_array",
-            static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::xp_array),
-            static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::xp_array))
+        .def_property("px_array",
+            static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::px_array),
+            static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::px_array))
         .def_property("y_array",
             static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::y_array),
             static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::y_array))
-        .def_property("yp_array",
-            static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::yp_array),
-            static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::yp_array))
+        .def_property("py_array",
+            static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::py_array),
+            static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::py_array))
+        .def_property("z_array",
+            static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::z_array),
+            static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::z_array))
+        .def_property("delta_array",
+            static_cast<Eigen::ArrayXd(egret::DispersionArray::*)() const>(&egret::DispersionArray::delta_array),
+            static_cast<void(egret::DispersionArray::*)(const Eigen::ArrayXd&)>(&egret::DispersionArray::delta_array))
         .def("append", &egret::DispersionArray::append, py::arg("other"))
         .def("from_s", &egret::DispersionArray::from_s, py::arg("s"));
 
@@ -476,6 +516,12 @@ PYBIND11_MODULE(cppegret, m) {
         .def("transfer_matrix_array", &egret::Element::transfer_matrix_array,
             py::arg("cood0") = std::nullopt, py::arg("ds") = 0.1, py::arg("endpoint") = false,
                 py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+        .def("map_vector", &egret::Element::map_vector,
+            py::arg("vec0"), py::arg("ds") = 0.1,
+                py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+        .def("map_vector_array", &egret::Element::map_vector_array,
+            py::arg("vec0"), py::arg("ds") = 0.1, py::arg("endpoint") = false,
+                py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
         .def("dispersion", &egret::Element::dispersion,
             py::arg("cood0") = std::nullopt, py::arg("ds") = 0.1,
                 py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
@@ -522,10 +568,12 @@ PYBIND11_MODULE(cppegret, m) {
             py::arg("dx") = 0.0, py::arg("dy") = 0.0, py::arg("ds") = 0.0,
             py::arg("tilt") = 0.0, py::arg("info") = "")
         .def_static("transfer_matrix_from_length",
-            py::overload_cast<double>(&egret::Drift::transfer_matrix), py::arg("length"))
+            py::overload_cast<double, const egret::Vector6d&>(&egret::Drift::transfer_matrix),
+            py::arg("length"), py::arg("vec0") = egret::Vector6d::Zero().eval())
         .def_static("transfer_matrix_array_from_length",
-            py::overload_cast<double, double, bool>(&egret::Drift::transfer_matrix_array),
-            py::arg("length"), py::arg("ds") = 0.1, py::arg("endpoint") = false);
+            py::overload_cast<double, double, bool, const egret::Vector6d&>(&egret::Drift::transfer_matrix_array),
+            py::arg("length"), py::arg("ds") = 0.1, py::arg("endpoint") = false,
+            py::arg("vec0") = egret::Vector6d::Zero().eval());
 
     py::class_<egret::Steering, egret::Element, egret::Object,
         std::shared_ptr<egret::Steering>>(m, "Steering")
@@ -607,19 +655,7 @@ PYBIND11_MODULE(cppegret, m) {
             static_cast<double(egret::Quadrupole::*)() const>(&egret::Quadrupole::k0y),
             static_cast<void(egret::Quadrupole::*)(double)>(&egret::Quadrupole::k0y))
         .def("set_steering", &egret::Quadrupole::set_steering,
-            py::arg("kick_x") = std::nullopt, py::arg("kick_y") = std::nullopt)
-        .def_static("transfer_matrix_from_length_k1",
-            py::overload_cast<double, double, const std::optional<Eigen::Matrix4d>&>
-            (&egret::Quadrupole::transfer_matrix),
-            py::arg("length"), py::arg("k1"), py::arg("rmat") = std::nullopt)
-        .def_static("rotation_matrix", &egret::Quadrupole::rotation_matrix,
-            py::arg("tilt"))
-        .def_static("transfer_by_length_k1",
-            py::overload_cast<const Eigen::Vector4d&, double, double, double, double, double, bool, bool>
-            (&egret::Quadrupole::transfer),
-            py::arg("cood0_vec"), py::arg("length"), py::arg("k1"),
-            py::arg("k0x"), py::arg("k0y"), py::arg("tilt"),
-            py::arg("tmat_flag") = false, py::arg("disp_flag") = false);
+            py::arg("kick_x") = std::nullopt, py::arg("kick_y") = std::nullopt);
 
     py::class_<egret::NonlinearMultipole, egret::PyNonlinearMultipole, egret::Element, egret::Object,
     std::shared_ptr<egret::NonlinearMultipole>>(m, "NonlinearMultipole")

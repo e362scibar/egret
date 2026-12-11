@@ -9,6 +9,50 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Changed (breaking, 0.4.0 in progress)
+
+- `Coordinate`, `CoordinateArray`, `Dispersion` and `DispersionArray` now hold canonical 6D vectors
+  `[x, px, y, py, z, delta]` (6xN for arrays). `z` and `delta` are no longer separate constructor arguments.
+  `delta = (E - E0)/(c P0)` and `z = s - c t` (ultra-relativistic, `beta0 = 1`).
+- `Coordinate.xp` / `yp` (and the array equivalents) are derived as `px/(1+delta)` and `py/(1+delta)`; their setters
+  store `px`/`py` using the current `delta`. `Dispersion` exposes `x, px, y, py, z, delta`.
+- `Element`, `Drift`, `Steering`, `Quadrupole` and `Dipole` track canonical 6D vectors. `transfer_matrix` is the 6x6
+  Jacobian of the nonlinear map at `cood0`; leaf elements implement the new `map_vector` / `map_vector_array` API.
+  `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
+- The tracking Hamiltonian is the **strict second-order expansion** in all six variables (`beta0 = 1`):
+  `H = (px^2 + py^2)/2 + element terms`, with the dipole `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x`. Consequently
+  the optics has no chromaticity (maps do not depend on `delta`), `Drift` and `Quadrupole` leave `z` unchanged, and
+  `dz/ds = dH/d(delta) = -h x` in a dipole (`R56 = -(L - rho sin(angle))` for a sector bend). The transverse maps equal
+  the v0.3.3 maps at `delta = 0`; v0.3.3 chromatic terms (`k1/(1 + delta)`, `rho (1 + delta)`) are intentionally dropped.
+- `Quadrupole` and `Dipole` use one exact map per transverse plane (`linear_magnet_util` in Python and C++) with closed-form
+  basis functions. Dispersion is the exact momentum derivative of the canonical map, with `eta_z` in place of the old
+  geometric slope: `eta_px = eta_x' + px` at `delta = 0`.
+- The static C++ helpers `Quadrupole::transfer_matrix(length, k1, rmat)`, `Quadrupole::rotation_matrix(tilt)`,
+  `Quadrupole::transfer(...)` and `Quadrupole::dispersion(...)` (Python: `Quadrupole.transfer_matrix_from_length_k1`,
+  `rotation_matrix(tilt)`, `transfer_by_length_k1`) are removed. Use an element instance and `transfer_matrix` /
+  `map_vector`, or `egret::util::rotation6(tilt)`.
+- `NonlinearMultipole`, `Sextupole` and `Octupole` integrate the canonical map with the same five methods
+  (`midpoint`, `rk4`, `symplectic1/2/4`). Each step uses an exact thick-quadrupole sub-map (`linear_step`) or a
+  kick-drift composition; `get_k` returns the local `(k0, k1)` with `dpx + j dpy = -k0 - k1 (x - j y)` per unit length and
+  no `1/(1 + delta)` factor. The force does not depend on `delta`, so `z` and `delta` pass through and the additive
+  dispersion is zero. The per-method `transfer_matrix_by_*_method` / `transfer_by_*_method` (geometric 4D) are replaced by
+  `step_by_*_method(vec0, ds, tmatflag)` / `step_by_*_method(vec0, ds, tmat_flag)` returning `(tmat, vec)`; results equal
+  v0.3.3 at `delta = 0` to round-off.
+- `Ring.update(delta)` searches the closed orbit over `[x, px, y, py]` at fixed `delta` (Python Nelder-Mead and C++ GSL)
+  and returns a 6D `cood0` with `z = 0`. `disp0` is the periodic transverse dispersion; `eta_z` is not periodic and is
+  set to zero, as is the delta component. With no chromaticity, tunes and the off-momentum orbit `eta * delta` follow
+  directly from the 6x6 one-turn matrix. Python prints are replaced by `logging`. Results equal v0.3.3 at `delta = 0`
+  (tunes, radiation integrals, partition numbers).
+- `Element::transfer_matrix_array` of a composite element in C++ now multiplies each sub-element matrix by the accumulated
+  upstream matrix, and its endpoint is stored at the last index (both were wrong before).
+- Fix `Envelope::transfer` (C++): intermediates were lazy Eigen expressions evaluated after `T` and `tau` were overwritten,
+  so the U-mode and phase advance of coupled optics differed from the Python backend.
+- Fix the eigenmode reconstruction of `Envelope` and `EnvelopeArray` (Python and C++): the modes were scaled by
+  `sqrt(chi)` instead of `chi = 1/(2 tau^2 - 1)`, so `Envelope.copy()` and the constructor changed the mode emittances
+  of coupled envelopes. `Envelope.estimate_T` (T from the covariance alone) is still only approximate for strong coupling.
+- `NonlinearMultipole`, `Sextupole`, `Octupole`, `Ring` and `Lattice`-level optics are not yet migrated to the 6D
+  state; the package does not build as a whole until the following steps land.
+
 ### Removed
 
 - `.github/copilot-instructions.md`, superseded by `AGENTS.md`.

@@ -33,7 +33,7 @@ from _ci_helpers import assert_close
 N = 6
 S_GRID = np.arange(N, dtype=float)
 RNG = np.random.default_rng(20260701)
-VECTOR = RNG.normal(0.0, 1.0e-4, size=(4, N))
+VECTOR = RNG.normal(0.0, 1.0e-4, size=(6, N))
 
 
 @pytest.fixture(params=[pyegret, cppegret], ids=["pyegret", "cppegret"])
@@ -44,7 +44,7 @@ def backend(request):
 def test_constructor_components_and_copy(backend):
     arr = backend.DispersionArray(VECTOR.copy(), S_GRID.copy())
     assert_close(arr.vector, VECTOR)
-    assert_close([arr.x, arr.xp, arr.y, arr.yp], VECTOR)
+    assert_close([arr.x, arr.px, arr.y, arr.py, arr.z, arr.delta], VECTOR)
     copied = arr.copy()
     copied.x = copied.x * 0.0 + 9.0
     assert_close(arr.x, VECTOR[0], err_msg="original changed by copy")
@@ -59,7 +59,7 @@ def test_constructor_copies_its_inputs(backend):
     assert_close(arr.s, S_GRID)
 
 
-@pytest.mark.parametrize("name, row", [("x", 0), ("xp", 1), ("y", 2), ("yp", 3)])
+@pytest.mark.parametrize("name, row", [("x", 0), ("px", 1), ("y", 2), ("py", 3), ("z", 4), ("delta", 5)])
 def test_component_setter_updates_its_row(backend, name, row):
     arr = backend.DispersionArray(VECTOR.copy(), S_GRID.copy())
     new = np.linspace(0.0, 1.0, N) * 1.0e-4
@@ -97,9 +97,10 @@ def test_from_s_out_of_range_raises_value_error(backend):
     lambda m: m.DispersionArray(VECTOR.copy(), S_GRID[:-1].copy()),
     lambda m: m.DispersionArray(VECTOR.copy(), S_GRID[::-1].copy()),
     lambda m: m.DispersionArray(VECTOR[:, :-1].copy(), S_GRID.copy()),
+    lambda m: m.DispersionArray(VECTOR[:4].copy(), S_GRID.copy()),
 ])
 def test_invalid_constructor_inputs_raise_value_error(backend, build):
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, TypeError)):  # pybind11 reports a wrong Eigen shape as TypeError
         build(backend)
 
 

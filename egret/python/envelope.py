@@ -269,10 +269,10 @@ class Envelope(EnvelopeABC):
             self._T = T
         T_ = np.array([[T[1,1], -T[0,1]], [-T[1,0], T[0,0]]])
         tau = np.sqrt(1. - np.linalg.det(T))
+        # Sxx = tau^2 U + T_ V T_^T and Syy = tau^2 V + T U T^T with tau^2 + det T = 1 give the factor 1 / (2 tau^2 - 1)
         chi = 1. / (2. * tau**2 - 1.)
-        sqrtchi = np.sqrt(chi)
-        self._U = sqrtchi * (tau**2 * Sxx - T_ @ Syy @ T_.T)
-        self._V = sqrtchi * (tau**2 * Syy - T @ Sxx @ T.T)
+        self._U = chi * (tau**2 * Sxx - T_ @ Syy @ T_.T)
+        self._V = chi * (tau**2 * Syy - T @ Sxx @ T.T)
         self._tau = tau
 
     def copy(self) -> Envelope:

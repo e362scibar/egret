@@ -30,6 +30,16 @@
 #include <ranges>
 #include <gsl/gsl_multimin.h>
 
+namespace {
+    // Coordinate with zero transverse part and the given relative momentum deviation
+    egret::Coordinate coordinate_at_delta(const double delta, const Eigen::Vector4d &transverse = Eigen::Vector4d::Zero()) {
+        egret::Vector6d vec = egret::Vector6d::Zero();
+        vec.head<4>() = transverse;
+        vec(egret::IDX_DELTA) = delta;
+        return egret::Coordinate(vec);
+    }
+}
+
 //! Tolerance for finding initial coordinates of the closed orbit
 double egret::Ring::tol_cod = 1.0e-12;
 //! Maximum iterations for finding closed orbit
@@ -87,19 +97,22 @@ bool egret::Ring::update(const double delta, const double ds,
     // find closed orbit
     bool converged = false;
     try {
-        const Coordinate cood_guess(Eigen::Vector4d::Zero(), 0.0, 0.0, delta);
+        const Coordinate cood_guess(coordinate_at_delta(delta));
         cood0_ = find_initial_coordinate_of_closed_orbit(cood_guess, ds, method);
         converged = true;
     } catch (const std::runtime_error &e) {
         std::cout << "Error in finding closed orbit: " << e.what() << std::endl;
         std::cout << "Using previous closed orbit guess." << std::endl;
-        cood0_ = Coordinate(Eigen::Vector4d::Zero(), 0.0, 0.0, delta);
+        cood0_ = coordinate_at_delta(delta);
     }
     // One-turn transfer matrix
-    const auto M = transfer_matrix(cood0_, ds, method); // Matrix4d
+    const egret::Matrix6d M6 = transfer_matrix(cood0_, ds, method);
+    const Eigen::Matrix4d M = M6.block<4, 4>(0, 0);
     // Initial dispersion
-    const auto disp = dispersion(cood0_, ds, method); // Vector4d
-    const auto disp0 = (Eigen::Matrix4d::Identity() - M).inverse() * disp;
+    const egret::Vector6d disp = dispersion(cood0_, ds, method);
+    // eta_z is not periodic and is set to zero
+    egret::Vector6d disp0 = egret::Vector6d::Zero();
+    disp0.head<4>() = (Eigen::Matrix4d::Identity() - M).partialPivLu().solve(disp.head<4>());
     disp0_ = Dispersion(disp0, 0.0);
     // Initial betatron function
     const auto Mxx = M.block<2,2>(0,0); // Matrix2d
@@ -181,9 +194,9 @@ namespace {
         const double delta = std::get<1>(*eval_params);
         const double ds = std::get<2>(*eval_params);
         const egret::Element::IntegrationMethod method = std::get<3>(*eval_params);
-        const egret::Coordinate cood0(x, 0.0, 0.0, delta);
+        const egret::Coordinate cood0 = coordinate_at_delta(delta, x);
         const auto cood1 = std::get<0>(ring->transfer(cood0, std::nullopt, std::nullopt, ds, method)); // Coordinate after one turn
-        const double norm = (cood1.vector() - x).norm();
+        const double norm = (cood1.vector().head<4>() - x).norm();
         if (std::isnan(norm) || std::isinf(norm)) {
             func_eval_failed = true;
             return 1.0e20; // large value to indicate failure
@@ -212,7 +225,7 @@ egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(
     // Initial guess
     gsl_vector *x = gsl_vector_alloc(::DIM);
     for (size_t i = 0; i < ::DIM; ++i) {
-        gsl_vector_set(x, i, cood_guess.vector()(i));
+        gsl_vector_set(x, i, cood_guess.vector()(static_cast<Eigen::Index>(i)));
     }
     // Step sizes
     gsl_vector *step_size = gsl_vector_alloc(::DIM);
@@ -257,5 +270,5 @@ egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(
     gsl_multimin_fminimizer_free(s);
     gsl_vector_free(x);
     gsl_vector_free(step_size);
-    return Coordinate(result_vector, cood_guess.s(), cood_guess.z(), cood_guess.delta());
+    return coordinate_at_delta(cood_guess.delta(), result_vector);
 }

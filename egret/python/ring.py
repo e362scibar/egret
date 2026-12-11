@@ -31,12 +31,37 @@ from .coordinate import Coordinate
 from .envelope import Envelope
 from .dispersion import Dispersion
 import copy
+import logging
 import numpy as np
 import numpy.typing as npt
 import scipy
 from typing import Dict, Tuple, List, Any
 import latticejson
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+STATE_DIM = 6
+TRANSVERSE_DIM = 4
+IDX_DELTA = 5
+
+
+def coordinate_at_delta(delta: float, transverse: npt.NDArray[np.floating] | None = None) -> Coordinate:
+    '''
+    Coordinate with the given transverse part and relative momentum deviation (z = 0).
+
+    Args:
+        delta float: Relative momentum deviation.
+        transverse npt.NDArray[np.floating] | None: Transverse vector [x, px, y, py] (zeros if None).
+
+    Returns:
+        Coordinate: 6D coordinate.
+    '''
+    vector = np.zeros(STATE_DIM)
+    if transverse is not None:
+        vector[:TRANSVERSE_DIM] = transverse
+    vector[IDX_DELTA] = delta
+    return Coordinate(vector)
 
 class Ring(RingABC, Element):
     '''
@@ -168,16 +193,18 @@ class Ring(RingABC, Element):
         # initial coordinate of closed orbit
         converged = False
         try:
-            cood_guess = Coordinate(delta=delta)
+            cood_guess = coordinate_at_delta(delta)
             self._cood0 = self.find_initial_coordinate_of_closed_orbit(guess=cood_guess, tol=self.tol_cod)
             converged = True
         except RuntimeError as e:
-            print(f'Warning: Failed to find closed orbit. Using zero coordinate. {e}')
-            self._cood0 = Coordinate(delta=delta)
+            logger.warning(f'closed orbit search failed, using zero coordinate: error={e}')
+            self._cood0 = coordinate_at_delta(delta)
         M = self.transfer_matrix(self._cood0)
         # initial dispersion
         disp = self.dispersion(self._cood0)
-        disp0 = np.dot(np.linalg.inv(np.eye(4) - M), disp)
+        # closed-orbit dispersion of the transverse plane; eta_z is not periodic and is set to zero
+        disp0 = np.zeros(STATE_DIM)
+        disp0[:TRANSVERSE_DIM] = np.linalg.solve(np.eye(TRANSVERSE_DIM) - M[:TRANSVERSE_DIM, :TRANSVERSE_DIM], disp[:TRANSVERSE_DIM])
         self._disp0 = Dispersion(disp0, 0.)
         # initial beta function and tune
         Mxx, Mxy, Myx, Myy = M[0:2,0:2], M[0:2,2:4], M[2:4,0:2], M[2:4,2:4]
@@ -226,6 +253,7 @@ class Ring(RingABC, Element):
         tol: float = None, maxiter: int = 500, method: str = 'symplectic4') -> Coordinate:
         '''
         Find initial coordinate of the closed orbit using Nelder-Mead method.
+        The search is over the transverse vector [x, px, y, py] at the fixed delta of the guess; z is set to zero.
 
         Args:
             guess Coordinate: Initial guess of the coordinate.
@@ -237,11 +265,16 @@ class Ring(RingABC, Element):
             Coordinate: Initial coordinate of the closed orbit.
         '''
         cood = guess.copy()
-        eval_func = lambda x: np.linalg.norm(self.transfer(Coordinate(x, delta=guess.delta), method=method)[0].vector - x)
-        result = scipy.optimize.minimize(eval_func, cood.vector, method='Nelder-Mead', tol=tol, options={'maxiter': maxiter})
+        delta = guess.delta
+
+        def eval_func(x: npt.NDArray[np.floating]) -> float:
+            end = self.transfer(coordinate_at_delta(delta, x), method=method)[0].vector
+            return np.linalg.norm(end[:TRANSVERSE_DIM] - x)
+
+        result = scipy.optimize.minimize(eval_func, cood.vector[:TRANSVERSE_DIM], method='Nelder-Mead', tol=tol, options={'maxiter': maxiter})
         if not result.success:
             raise RuntimeError('Failed to find closed orbit: ' + result.message)
-        cood = Coordinate(result.x, delta=guess.delta)
+        cood = coordinate_at_delta(delta, result.x)
         if result.nit == maxiter:
             raise RuntimeError('Failed to find closed orbit: Maximum number of iterations reached.')
         return cood

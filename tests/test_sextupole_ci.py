@@ -31,13 +31,13 @@ import egret.python as pyegret
 from _ci_helpers import (
     METHODS, MULTIPOLE_ORDER, TRAJ_FD_ATOL_BY_ORDER, TRAJ_KICK_ATOL_BY_METHOD, TRAJ_KICK_ATOL_BY_ORDER,
     ALIGNMENT_CASES, aligned_reference, assert_close, drift_matrix, multipole_symplectic_residual,
-    multipole_trajectory,
+    multipole_trajectory, numerical_jacobian,
 )
 
 LENGTH = 0.2
 K2 = 10.0
 SYMPLECTIC = ("symplectic1", "symplectic2", "symplectic4")
-COORD = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4])
+COORD = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, 0.0, 3.0e-4])
 DS = 0.05
 KICKS = {"no kick": (0.0, 0.0), "dipole kick": (1.0e-4, -2.0e-4)}
 STRENGTHS = {"focusing": 10.0, "defocusing": -10.0}
@@ -69,8 +69,8 @@ def test_constructor_attributes_copy_and_setter(backend):
 
 @pytest.mark.parametrize("x0, y0", [(1.0e-3, -5.0e-4), (-2.0e-3, 3.0e-3), (0.0, 0.0)])
 def test_get_k_matches_analytic_strengths(backend, x0, y0):
-    vector = np.array([x0, 0.0, y0, 0.0])
-    k0, k1 = backend.Sextupole("S", LENGTH, K2).get_k(backend.Coordinate(vector.copy(), 0.0, 0.0, 0.0))
+    vector = np.array([x0, 0.0, y0, 0.0, 0.0, 0.0])
+    k0, k1 = backend.Sextupole("S", LENGTH, K2).get_k(backend.Coordinate(vector.copy()))
     expected_k0, expected_k1 = analytic_strengths(x0, y0, K2)
     assert_close(k0, expected_k0, err_msg="k0")
     assert_close(k1, expected_k1, err_msg="k1")
@@ -78,35 +78,35 @@ def test_get_k_matches_analytic_strengths(backend, x0, y0):
 
 @pytest.mark.parametrize("method", METHODS)
 def test_zero_amplitude_is_a_drift(backend, method):
-    tmat = backend.Sextupole("S", LENGTH, K2).transfer_matrix(backend.Coordinate(np.zeros(4), 0.0, 0.0, 0.0), DS, method)
+    tmat = backend.Sextupole("S", LENGTH, K2).transfer_matrix(backend.Coordinate(np.zeros(6)), DS, method)
     assert_close(tmat, drift_matrix(LENGTH), err_msg=method)
 
 
 def test_zero_strength_is_a_drift_at_any_amplitude(backend):
-    tmat = backend.Sextupole("S", LENGTH, 0.0).transfer_matrix(backend.Coordinate(COORD.copy(), 0.0, 0.0, 0.0), DS)
+    tmat = backend.Sextupole("S", LENGTH, 0.0).transfer_matrix(backend.Coordinate(COORD.copy()), DS)
     assert_close(tmat, drift_matrix(LENGTH))
 
 
 @pytest.mark.parametrize("method", METHODS)
 def test_transfer_matrix_parity_for_every_method(method):
-    py = pyegret.Sextupole("S", LENGTH, K2).transfer_matrix(pyegret.Coordinate(COORD.copy(), 0.0, 0.0, 0.0), DS, method)
-    cpp = cppegret.Sextupole("S", LENGTH, K2).transfer_matrix(cppegret.Coordinate(COORD.copy(), 0.0, 0.0, 0.0), DS, method)
+    py = pyegret.Sextupole("S", LENGTH, K2).transfer_matrix(pyegret.Coordinate(COORD.copy()), DS, method)
+    cpp = cppegret.Sextupole("S", LENGTH, K2).transfer_matrix(cppegret.Coordinate(COORD.copy()), DS, method)
     assert_close(cpp, py, err_msg=method)
 
 
 @pytest.mark.parametrize("method", SYMPLECTIC)
 def test_symplectic_integrators_give_symplectic_matrices(backend, method):
-    tmat = backend.Sextupole("S", LENGTH, K2).transfer_matrix(backend.Coordinate(COORD.copy(), 0.0, 0.0, 0.0), DS, method)
+    tmat = backend.Sextupole("S", LENGTH, K2).transfer_matrix(backend.Coordinate(COORD.copy()), DS, method)
     assert multipole_symplectic_residual(tmat) < 1.0e-12
 
 
 def test_midpoint_is_second_order(backend):
     # Halving the step size reduces the midpoint error by about 4 (second order); amplitude where the error is large.
-    vector = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4])
+    vector = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, 0.0, 0.0])
     reference = backend.Sextupole("S", LENGTH, K2).transfer_matrix(
-        backend.Coordinate(vector.copy(), 0.0, 0.0, 0.0), 1.0e-3, "symplectic4")
+        backend.Coordinate(vector.copy()), 1.0e-3, "symplectic4")
     errors = [np.max(np.abs(backend.Sextupole("S", LENGTH, K2).transfer_matrix(
-        backend.Coordinate(vector.copy(), 0.0, 0.0, 0.0), ds, "midpoint") - reference)) for ds in (0.1, 0.05)]
+        backend.Coordinate(vector.copy()), ds, "midpoint") - reference)) for ds in (0.1, 0.05)]
     assert errors[0] / errors[1] > 3.0
 
 
@@ -116,15 +116,15 @@ def test_transfer_matrix_none_means_zero_amplitude(backend):
 
 
 def test_zero_length_is_identity(backend):
-    cood, _, _ = backend.Sextupole("S", 0.0, K2).transfer(backend.Coordinate(COORD.copy(), 0.0, 0.0, 3.0e-4), None, None, DS)
+    cood, _, _ = backend.Sextupole("S", 0.0, K2).transfer(backend.Coordinate(COORD.copy()), None, None, DS)
     assert_close(cood.vector, COORD)
 
 
 def test_backends_agree_on_coordinate_transfer():
     py, _, _ = pyegret.Sextupole("S", LENGTH, K2, kick_x=1.0e-4, tilt=0.3).transfer(
-        pyegret.Coordinate(COORD.copy(), 0.25, -0.02, 3.0e-4), None, None, DS)
+        pyegret.Coordinate(COORD.copy(), 0.25), None, None, DS)
     cpp, _, _ = cppegret.Sextupole("S", LENGTH, K2, kick_x=1.0e-4, tilt=0.3).transfer(
-        cppegret.Coordinate(COORD.copy(), 0.25, -0.02, 3.0e-4), None, None, DS)
+        cppegret.Coordinate(COORD.copy(), 0.25), None, None, DS)
     assert_close(cpp.vector, py.vector, err_msg="coordinate parity with kick and tilt")
 
 
@@ -143,7 +143,7 @@ def test_trajectory_checks(method, kick_name, strength_name):
         assert_close(d["fd_x"], d["disp_x"], atol=TRAJ_FD_ATOL_BY_ORDER[order], err_msg=f"{module.__name__} fd x")
         assert_close(d["fd_y"], d["disp_y"], atol=TRAJ_FD_ATOL_BY_ORDER[order], err_msg=f"{module.__name__} fd y")
         if kick != (0.0, 0.0):
-            expected = np.array([0.5 * LENGTH * kick[0], kick[0], 0.5 * LENGTH * kick[1], kick[1]])
+            expected = np.array([0.5 * LENGTH * kick[0], kick[0], 0.5 * LENGTH * kick[1], kick[1], 0.0, 0.0])
             atol = TRAJ_KICK_ATOL_BY_METHOD.get(method, TRAJ_KICK_ATOL_BY_ORDER[order])
             assert_close(d["zero"], expected, atol=atol, err_msg=f"{module.__name__} zero-amplitude kick response")
     assert_close(data["egret.cpp"]["vector"], data["egret.python"]["vector"], atol=1.0e-9, err_msg="trajectory parity")
@@ -156,9 +156,41 @@ def test_alignment_matches_centred_element(backend, dx, dy, ds, method):
     centred = backend.Sextupole("S", LENGTH, K2)
 
     def centred_map(vec: np.ndarray) -> np.ndarray:
-        return centred.transfer(backend.Coordinate(vec.copy(), 0.0, 0.0, 0.0), None, None, DS, method)[0].vector
+        return centred.transfer(backend.Coordinate(vec.copy()), None, None, DS, method)[0].vector
 
     aligned = backend.Sextupole("S", LENGTH, K2, dx=dx, dy=dy, ds=ds)
-    cood, _, _ = aligned.transfer(backend.Coordinate(COORD.copy(), 0.0, 0.0, 0.0), None, None, DS, method)
+    cood, _, _ = aligned.transfer(backend.Coordinate(COORD.copy()), None, None, DS, method)
     assert_close(cood.vector, aligned_reference(centred_map, COORD, dx, dy, ds), atol=1.0e-9,
                  err_msg=f"{method} dx={dx} dy={dy} ds={ds}")
+
+
+def test_fine_step_jacobian_matches_finite_difference_of_the_map(backend):
+    elem = backend.Sextupole("S", LENGTH, K2)
+    vector = np.array([2.0e-3, 1.0e-4, -1.0e-3, 2.0e-4, 0.0, 0.0])
+
+    def end_vector(vec: np.ndarray) -> np.ndarray:
+        return elem.transfer(backend.Coordinate(vec.copy()), None, None, 0.01, "symplectic4")[0].vector
+
+    tmat = elem.transfer_matrix(backend.Coordinate(vector.copy()), 0.01, "symplectic4")
+    assert_close(tmat, numerical_jacobian(end_vector, vector), atol=1.0e-8)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_longitudinal_variables_pass_through(backend, method):
+    vector = COORD.copy()
+    vector[4] = 0.01
+    cood, _, _ = backend.Sextupole("S", LENGTH, K2).transfer(backend.Coordinate(vector.copy()), None, None, DS, method)
+    assert_close(cood.vector[4:], vector[4:], err_msg=method)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_force_does_not_depend_on_delta(backend, method):
+    elem = backend.Sextupole("S", LENGTH, K2, kick_x=1.0e-4)
+    on_momentum = COORD.copy()
+    on_momentum[5] = 0.0
+    off_momentum = COORD.copy()
+    off_momentum[5] = 1.0e-2
+    a, _, _ = elem.transfer(backend.Coordinate(on_momentum), None, None, DS, method)
+    b, _, _ = elem.transfer(backend.Coordinate(off_momentum), None, None, DS, method)
+    assert_close(a.vector[:5], b.vector[:5], err_msg=method)
+    assert_close(elem.dispersion(backend.Coordinate(COORD.copy()), DS, method), np.zeros(6), err_msg=method)

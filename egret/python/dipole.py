@@ -28,42 +28,11 @@ from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
+from .linear_magnet_util import STATE_DIM, PlaneStrength, linear_magnet_map
 import numpy as np
 import numpy.typing as npt
 from typing import Final, Tuple
 import scipy
-
-# Focusing strengths below this magnitude are treated as a drift in the transfer block
-FOCUSING_IGNORE_THRESHOLD: Final = 1.0e-15
-
-
-def _thick_block(strength: float, length: float) -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
-    '''
-    Transfer block of x'' + strength * x = 0 over a section, and its derivative with respect to the strength.
-
-    Args:
-        strength float: Focusing strength K [1/m^2]. Negative values are defocusing.
-        length float: Length of the section [m].
-
-    Returns:
-        npt.NDArray[np.floating]: 2x2 transfer block [[c, s], [-K s, c]].
-        npt.NDArray[np.floating]: 2x2 derivative of the transfer block with respect to K.
-    '''
-    if abs(strength) < FOCUSING_IGNORE_THRESHOLD: # drift limit; O(K) corrections are negligible
-        c, s = 1., length
-        ds_dk = -length**3 / 6.
-    else:
-        root = np.sqrt(np.abs(strength))
-        psi = root * length
-        if strength > 0.: # focusing
-            c, s = np.cos(psi), np.sin(psi) / root
-        else: # defocusing
-            c, s = np.cosh(psi), np.sinh(psi) / root
-        ds_dk = (length * c - s) / (2. * strength)
-    block = np.array([[c, s], [-strength * s, c]])
-    block_derivative = np.array([[-0.5 * length * s, ds_dk], [-0.5 * (s + length * c), -0.5 * length * s]])
-    return block, block_derivative
-
 
 class Dipole(DipoleABC, Element):
     '''
@@ -217,50 +186,45 @@ class Dipole(DipoleABC, Element):
                       self._e1, self._e2, self._h1, self._h2,
                       self._dx, self._dy, self._ds, self._tilt, self._info)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def _plane_strengths(self, delta: float) -> Tuple[PlaneStrength, PlaneStrength]:
         '''
-        Transfer matrix of the dipole element.
+        Plane strengths of the dipole at a relative momentum deviation.
+
+        With h = 1 / rho, the strict second-order Hamiltonian has K = k1 + h^2 and the bending force f = h delta in the
+        horizontal plane, and K = -k1 in the vertical plane. The focusing does not depend on delta (no chromaticity).
 
         Args:
-            cood0 Coordinate: Initial coordinate (only delta is used in the dipole class).
+            delta float: Relative momentum deviation.
+
+        Returns:
+            Tuple[PlaneStrength, PlaneStrength]: Horizontal and vertical strengths.
+        '''
+        curvature = 1. / self.rho
+        strength_x = PlaneStrength(k=self._k1 + curvature * curvature, f=curvature * delta, f_d=curvature)
+        return strength_x, PlaneStrength(k=-self._k1)
+
+    def _map_vector(self, vec0: npt.NDArray[np.floating], s: npt.NDArray[np.floating]) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Canonical vectors (6, N) and Jacobians (N, 6, 6) at the positions s. The edge angles and the tilt do not enter.
+        '''
+        strength_x, strength_y = self._plane_strengths(vec0[5])
+        return linear_magnet_map(vec0, s, strength_x, strength_y)
+
+    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Transfer matrix (Jacobian of the map at cood0) of the dipole element.
+
+        Args:
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration. (not used in the dipole class).
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the dipole class).
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        delta = 0. if cood0 is None else cood0.delta
-        rho = self.rho * (1. + delta)
-        tmat = np.eye(4)
-        if self._k1 == 0.: # simple dipole
-            phi = self._angle / (1. + delta)
-            cosphi, sinphi = np.cos(phi), np.sin(phi)
-            tmat[0:2, 0:2] = np.array([[cosphi, rho*sinphi], [-sinphi/rho, cosphi]])
-            tmat[2, 3] = self._length
-        else: # combined-function dipole
-            k1 = self._k1 / (1. + delta)
-            kx = k1 + 1./rho**2
-            sqrtkx = np.sqrt(np.abs(kx))
-            psix = sqrtkx * self._length
-            ky = -k1
-            sqrtky = np.sqrt(np.abs(ky))
-            psiy = sqrtky * self._length
-            if kx < 0.: # defocusing dipole
-                coshx, sinhx = np.cosh(psix), np.sinh(psix)
-                cosy, siny = np.cos(psiy), np.sin(psiy)
-                tmat[0:2, 0:2] = np.array([[coshx, sinhx/sqrtkx], [sqrtkx*sinhx, coshx]])
-                tmat[2:4, 2:4] = np.array([[cosy, siny/sqrtky], [-sqrtky*siny, cosy]])
-            elif ky < 0.: # focusing dipole
-                cosx, sinx = np.cos(psix), np.sin(psix)
-                coshy, sinhy = np.cosh(psiy), np.sinh(psiy)
-                tmat[0:2, 0:2] = np.array([[cosx, sinx/sqrtkx], [-sqrtkx*sinx, cosx]])
-                tmat[2:4, 2:4] = np.array([[coshy, sinhy/sqrtky], [sqrtky*sinhy, coshy]])
-            else: # both focusing dipole
-                cosx, sinx = np.cos(psix), np.sin(psix)
-                cosy, siny = np.cos(psiy), np.sin(psiy)
-                tmat[0:2, 0:2] = np.array([[cosx, sinx/sqrtkx], [-sqrtkx*sinx, cosx]])
-                tmat[2:4, 2:4] = np.array([[cosy, siny/sqrtky], [-sqrtky*siny, cosy]])
-        return tmat
+        vec0 = np.zeros(STATE_DIM) if cood0 is None else cood0.vector
+        return self._map_vector(vec0, np.array([self._length]))[1][0]
 
     def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
@@ -268,235 +232,48 @@ class Dipole(DipoleABC, Element):
         Transfer matrix array along the dipole element.
 
         Args:
-            cood0 Coordinate: Initial coordinate (only delta is used in the dipole class).
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the dipole class).
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
-        delta = 0. if cood0 is None else cood0.delta
-        rho = self.rho * (1. + delta)
+        vec0 = np.zeros(STATE_DIM) if cood0 is None else cood0.vector
         s = self.s_array(ds, endpoint)
-        tmat = np.repeat(np.eye(4)[np.newaxis,:,:], len(s), axis=0)
-        if self._k1 == 0.: # simple dipole
-            phi = s / rho
-            cosphi, sinphi = np.cos(phi), np.sin(phi)
-            tmat[:,0:2,0:2] = np.array([[cosphi, rho*sinphi], [-sinphi/rho, cosphi]]).transpose(2,0,1)
-            tmat[:,2,3] = s
-        else: # combined-function dipole
-            k1 = self._k1 / (1. + delta)
-            kx = k1 + 1./rho**2
-            sqrtkx = np.sqrt(np.abs(kx))
-            psix = sqrtkx * s
-            ky = -k1
-            sqrtky = np.sqrt(np.abs(ky))
-            psiy = sqrtky * s
-            if kx < 0.: # defocusing dipole
-                coshx, sinhx = np.cosh(psix), np.sinh(psix)
-                cosy, siny = np.cos(psiy), np.sin(psiy)
-                tmat[:,0:2,0:2] = np.array([[coshx, sinhx/sqrtkx], [sqrtkx*sinhx, coshx]]).transpose(2,0,1)
-                tmat[:,2:4,2:4] = np.array([[cosy, siny/sqrtky], [-sqrtky*siny, cosy]]).transpose(2,0,1)
-            elif ky < 0.: # focusing dipole
-                cosx, sinx = np.cos(psix), np.sin(psix)
-                coshy, sinhy = np.cosh(psiy), np.sinh(psiy)
-                tmat[:,0:2,0:2] = np.array([[cosx, sinx/sqrtkx], [-sqrtkx*sinx, cosx]]).transpose(2,0,1)
-                tmat[:,2:4,2:4] = np.array([[coshy, sinhy/sqrtky], [sqrtky*sinhy, coshy]]).transpose(2,0,1)
-            else: # both focusing dipole
-                cosx, sinx = np.cos(psix), np.sin(psix)
-                cosy, siny = np.cos(psiy), np.sin(psiy)
-                tmat[:,0:2, 0:2] = np.array([[cosx, sinx/sqrtkx], [-sqrtkx*sinx, cosx]]).transpose(2,0,1)
-                tmat[:,2:4, 2:4] = np.array([[cosy, siny/sqrtky], [-sqrtky*siny, cosy]]).transpose(2,0,1)
-        return tmat, s
+        return self._map_vector(vec0, s)[1], s
 
-    def _matrix_derivative(self, delta: float, length: float) -> npt.NDArray[np.floating]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
-        Derivative of the transfer matrix of a section with respect to the relative momentum deviation.
-
-        The bending radius rho (1 + delta) and the gradient k1 / (1 + delta) both depend on delta. The horizontal
-        focusing strength is K_x = k1 / (1 + delta) + 1 / rho^2 and the vertical one is K_y = -k1 / (1 + delta).
+        Canonical map of the dipole.
 
         Args:
-            delta float: Relative momentum deviation.
-            length float: Length of the section [m].
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m] (not used in the dipole class).
+            method str: Integration method (not used in the dipole class).
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 matrix dM / d(delta).
+            npt.NDArray[np.floating]: Canonical vector at the end of the dipole.
         '''
-        k = self._k1 / (1. + delta)
-        rho = self.rho * (1. + delta)
-        dk_x = -(k + 2. / rho**2) / (1. + delta)
-        dk_y = k / (1. + delta)
-        tmat = np.zeros((4, 4))
-        tmat[0:2, 0:2] = _thick_block(k + 1. / rho**2, length)[1] * dk_x
-        tmat[2:4, 2:4] = _thick_block(-k, length)[1] * dk_y
-        return tmat
+        return self._map_vector(vec0, np.array([self._length]))[0][:, 0]
 
-    def _inhomogeneous_dispersion(self, delta: float, length: float) -> npt.NDArray[np.floating]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
+                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
-        Dispersion generated by the bending field at a given relative momentum deviation, for a zero orbit.
+        Canonical map array along the dipole.
 
         Args:
-            delta float: Relative momentum deviation.
-            length float: Length of the section [m].
-
-        Returns:
-            npt.NDArray[np.floating]: Dispersion [eta_x, eta_x', eta_y, eta_y'].
-        '''
-        rho = self.rho * (1. + delta)
-        kx = self._k1 / (1. + delta) + 1. / rho**2
-        block, _ = _thick_block(kx, length)
-        return np.array([(1. - block[0, 0]) / (kx * rho), block[0, 1] / rho, 0., 0.])
-
-    def _inhomogeneous_dispersion_array(self, delta: float, s: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
-        '''
-        Array of the zero-orbit dispersion along the dipole.
-
-        Args:
-            delta float: Relative momentum deviation.
-            s npt.NDArray[np.floating]: Longitudinal positions inside the dipole [m].
-
-        Returns:
-            npt.NDArray[np.floating]: Dispersion function array of shape (4, N).
-        '''
-        return np.array([self._inhomogeneous_dispersion(delta, length) for length in s]).T
-
-    def _orbit_dispersion(self, cood: Coordinate, length: float) -> npt.NDArray[np.floating]:
-        '''
-        Dispersion term proportional to the orbit: M'(delta) v, where v is relative to the element offset.
-
-        Args:
-            cood Coordinate: Coordinate at the entrance of the element, after the entrance drift and offset removal.
-            length float: Length of the section [m].
-
-        Returns:
-            npt.NDArray[np.floating]: Dispersion [eta_x, eta_x', eta_y, eta_y'].
-        '''
-        return self._matrix_derivative(cood.delta, length) @ cood.vector
-
-    def dispersion(self, cood0: Coordinate, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
-        '''
-        Additive dispersion function at the end of the dipole.
-
-        The dispersion is the momentum derivative of the transfer map at fixed input: the zero-orbit part plus M'(delta) v.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            ds float: Maximum step size [m] for integration. (not used in the dipole class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the dipole class).
-
-        Returns:
-            npt.NDArray[np.floating]: Additive dispersion function [eta_x, eta_x', eta_y, eta_y'].
-        '''
-        cood, _, _ = self.drift_transfer(self._ds, cood0, None, None)
-        cood.x -= self._dx
-        cood.y -= self._dy
-        return self._inhomogeneous_dispersion(cood0.delta, self._length) + self._orbit_dispersion(cood, self._length)
-
-    def dispersion_array(self, cood0: Coordinate, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
-        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
-        '''
-        Additive dispersion function along the dipole.
-
-        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the dipole class).
+            method str: Integration method (not used in the dipole class).
 
         Returns:
-            npt.NDArray[np.floating]: Dispersion function array of shape (4, N).
-            npt.NDArray[np.floating]: Longitudinal positions [m].
+            npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
         '''
-        cood, _, _ = self.drift_transfer(self._ds, cood0, None, None)
-        cood.x -= self._dx
-        cood.y -= self._dy
-        s = self.s_array(ds, endpoint)
-        disp = self._inhomogeneous_dispersion_array(cood0.delta, s)
-        orbit = np.array([self._orbit_dispersion(cood, length) for length in s]).T
-        return disp + orbit, s
-
-    def transfer(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1, method: str = 'symplectic4') \
-        -> Tuple[Coordinate, Envelope, Dispersion]:
-        '''
-        Calculate the coordinate, envelope, and dispersion after the element.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            evlp0 Envelope: Initial beam envelope (optional).
-            disp0 Dispersion: Initial dispersion (optional).
-            ds float: Maximum step size [m] for integration (not used in the Dipole class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the Dipole class).
-
-        Returns:
-            Coordinate: Coordinate after the element.
-            Envelope: Beam envelope after the element (if evlp0 is provided).
-            Dispersion: Dispersion after the element (if disp0 is provided).
-        '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
-        cood.x -= self._dx
-        cood.y -= self._dy
-        tmat = self.transfer_matrix(cood0, ds)
-        disp_add = self._inhomogeneous_dispersion(cood0.delta, self._length)
-        coodvec = np.dot(tmat, cood.vector) + disp_add * cood.delta
-        cood1 = Coordinate(coodvec, cood0.s + self._length, cood0.z, cood0.delta)
-        if evlp is not None:
-            evlp1 = evlp
-            evlp1.transfer(tmat, self._length)
-        else:
-            evlp1 = None
-        if disp is not None:
-            disp1vec = np.dot(tmat, disp.vector) + self.dispersion(cood0, ds)
-            disp1 = Dispersion(disp1vec, disp.s + self._length)
-        else:
-            disp1 = None
-        cood1.x += self._dx
-        cood1.y += self._dy
-        cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
-        return cood1, evlp1, disp1
-
-    def transfer_array(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                       ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
-        -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
-        '''
-        Calculate the coordinate array along the element.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            evlp0 Envelope: Initial beam envelope (optional).
-            disp0 Dispersion: Initial dispersion (optional).
-            ds float: Maximum step size [m].
-            endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the dipole class).
-
-        Returns:
-            CoordinateArray: Coordinate array along the element.
-            EnvelopeArray: Beam envelope array along the element (if evlp0 is provided).
-            DispersionArray: Dispersion array along the element (if disp0 is provided).
-        '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
-        cood.x -= self._dx
-        cood.y -= self._dy
-        tmat, s = self.transfer_matrix_array(cood0, ds, endpoint)
-        dispvec = self._inhomogeneous_dispersion_array(cood0.delta, s)
-        coodvec = np.matmul(tmat, cood.vector).T + dispvec * cood0.delta
-        cood1 = CoordinateArray(coodvec, s + cood0.s,
-                                np.full_like(s, cood0.z), np.full_like(s, cood0.delta))
-        if evlp is not None:
-            evlp1 = EnvelopeArray.transport(evlp, tmat, s)
-        else:
-            evlp1 = None
-        if disp is not None:
-            disp_add, _ = self.dispersion_array(cood0, ds, endpoint)
-            disp1vec = np.matmul(tmat, disp.vector).T + disp_add
-            disp1 = DispersionArray(disp1vec, s + disp.s)
-        else:
-            disp1 = None
-        cood1.x += self._dx
-        cood1.y += self._dy
-        cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
-        return cood1, evlp1, disp1
+        return self._map_vector(vec0, self.s_array(ds, endpoint))[0]
 
     def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1, method: str = 'symplectic4') \
         -> Tuple[float, float, float]:
@@ -515,7 +292,7 @@ class Dipole(DipoleABC, Element):
         kappa = 1./self.rho
         k = self._k1
         _, evlp, disp = self.transfer_array(cood0, evlp0, disp0, ds, endpoint=True, method=method)
-        dispuv = np.matvec(evlp.T_matrix(), disp.vector.T).T
+        dispuv = np.matvec(evlp.T_matrix(), disp.vector[:4].T).T
         I2 = self._length * kappa**2
         I4 = scipy.integrate.simpson(disp.x * kappa * (kappa**2 + 2. * k), x=disp.s)
         I4u = scipy.integrate.simpson(evlp.tau * dispuv[0] * kappa * (kappa**2 + 2. * k), x=disp.s)

@@ -115,6 +115,18 @@ Setter/getter policy:
 - Do not add trivial tests that only set and read back a stored value.
 - Add setter/getter tests when accessors perform non-trivial computation, normalization, validation, or have side effects.
 
+## Coordinates and Hamiltonian (v0.4.0)
+
+- The state is the canonical 6D vector `[x, px, y, py, z, delta]` (`Coordinate`, `Dispersion`, 6xN arrays). Transfer matrices are 6x6;
+  `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
+- `z = s - beta0 c t`, `delta = (E - E0)/(beta0 c P0)` with `beta0 = 1`. `x' = px/(1 + delta)` and `y' = py/(1 + delta)` are derived
+  on demand (`Coordinate.xp`, `Coordinate.yp`).
+- Tracking uses the strict second-order Hamiltonian in all six variables: `H = (px^2 + py^2)/2 + element terms`, so there is no
+  chromaticity. A dipole has `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x` and `dz/ds = -h x`; other elements leave `z` unchanged.
+  Maps agree with v0.3.3 only at `delta = 0`.
+- `Dispersion` is `[eta_x, eta_px, eta_y, eta_py, eta_z, 0]`; the additive element dispersion is the `delta` column of the transfer matrix.
+  `Ring.update(delta)` finds the closed orbit over `(x, px, y, py)` at fixed `delta`.
+
 ## Common Commands
 
 ### Build wheel (recommended)

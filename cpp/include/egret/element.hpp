@@ -37,6 +37,7 @@
 #include "egret/envelopearray.hpp"
 #include "egret/dispersion.hpp"
 #include "egret/dispersionarray.hpp"
+#include "egret/state.hpp"
 
 namespace egret {
     class Element;
@@ -69,6 +70,31 @@ protected:
     std::optional<std::vector<std::shared_ptr<Element>>> elements_{std::nullopt};
     //! indices
     std::vector<size_t> indices_;
+
+    /**
+     * @brief Propagate coordinate, envelope, and dispersion through a leaf element (no alignment offsets).
+     * @param cood Coordinate, updated in place.
+     * @param evlp Envelope (optional), updated in place.
+     * @param disp Dispersion (optional), updated in place.
+     * @param ds Maximum step size [m]
+     * @param method Integration method
+     */
+    void propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp,
+        double ds, IntegrationMethod method) const noexcept(false);
+
+    /**
+     * @brief Propagate arrays through a leaf element (no alignment offsets).
+     * @param cood Initial coordinate
+     * @param evlp Initial envelope (optional)
+     * @param disp Initial dispersion (optional)
+     * @param ds Maximum step size [m]
+     * @param endpoint Whether to include the endpoint
+     * @param method Integration method
+     * @return Coordinate, envelope, and dispersion arrays.
+     */
+    std::tuple<std::optional<CoordinateArray>, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
+    propagate_leaf_array(const Coordinate &cood, const std::optional<Envelope> &evlp,
+        const std::optional<Dispersion> &disp, double ds, bool endpoint, IntegrationMethod method) const noexcept(false);
 
 public:
     /**
@@ -177,23 +203,45 @@ public:
         return s_array(length_, ds, endpoint);
     }
 
+    /**
+     * @brief Canonical map of a leaf element in the element frame (no alignment offsets).
+     *        The transfer matrix at vec0 is the Jacobian of this map.
+     * @param vec0 Initial canonical vector (x, px, y, py, z, delta)
+     * @param ds Maximum step size [m]
+     * @param method Integration method
+     * @return Canonical vector at the end of the element.
+     */
+    virtual egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
+        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+
+    /**
+     * @brief Canonical map array along a leaf element in the element frame (no alignment offsets).
+     * @param vec0 Initial canonical vector (x, px, y, py, z, delta)
+     * @param ds Maximum step size [m]
+     * @param endpoint Whether to include the endpoint
+     * @param method Integration method
+     * @return 6 x N canonical vectors on the grid of s_array(ds, endpoint).
+     */
+    virtual egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false,
+        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+
     // Get the transfer matrix of the element
-    virtual Eigen::Matrix4d transfer_matrix(
+    virtual egret::Matrix6d transfer_matrix(
         const std::optional<Coordinate> &cood0 = std::nullopt,
         double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Get an array of transfer matrices through the element
-    virtual std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>
+    virtual std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
     transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt,
         const double ds=0.1, const bool endpoint=false,
         IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Get the additive dispersion vector of the element.
-    virtual Eigen::Vector4d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt,
+    virtual egret::Vector6d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt,
         double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Get an array of additive dispersion vectors for the element.
-    virtual std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd>
+    virtual std::tuple<egret::Matrix6Xd, Eigen::ArrayXd>
     dispersion_array(const std::optional<Coordinate> &cood0 = std::nullopt,
         const double ds=0.1, const bool endpoint=false,
         IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
@@ -244,7 +292,7 @@ public:
     virtual std::tuple<const Element&, double> get_element_from_s(double s) const noexcept(false);
 
     // Get transfer matrix from s to the end of the element
-    virtual Eigen::Matrix4d transfer_matrix_from_s(double s, const Coordinate &cood0,
+    virtual egret::Matrix6d transfer_matrix_from_s(double s, const Coordinate &cood0,
         double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Get element at given indices if elements_ is set

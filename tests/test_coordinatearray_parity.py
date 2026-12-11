@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -77,18 +77,25 @@ S_STEP = 1.0
 VECTOR_SCALE = 1.0e-3
 DELTA_SCALE = 2.5e-4
 ATOL = 1.0e-14
+STATE_DIM = 6
+Z_ROW = 4
+DELTA_ROW = 5
+XP_SET = 2.0e-3
+YP_SET = -3.0e-3
 
-COMPONENT_ROWS = {"x": 0, "xp": 1, "y": 2, "yp": 3}
+COMPONENT_ROWS = {"x": 0, "px": 1, "y": 2, "py": 3, "z": Z_ROW, "delta": DELTA_ROW}
 
 rng = np.random.default_rng(RNG_SEED)
 S_GRID = np.arange(N_POINTS, dtype=float) * S_STEP
-VECTOR = rng.normal(0.0, VECTOR_SCALE, size=(4, N_POINTS))
-Z_VALUES = np.linspace(-3.0e-2, 3.0e-2, N_POINTS)
-DELTA_VALUES = rng.normal(0.0, DELTA_SCALE, size=N_POINTS)
+VECTOR = rng.normal(0.0, VECTOR_SCALE, size=(STATE_DIM, N_POINTS))
+VECTOR[Z_ROW, :] = np.linspace(-3.0e-2, 3.0e-2, N_POINTS)
+VECTOR[DELTA_ROW, :] = rng.normal(0.0, DELTA_SCALE, size=N_POINTS)
+Z_VALUES = VECTOR[Z_ROW].copy()
+DELTA_VALUES = VECTOR[DELTA_ROW].copy()
 
 
 # %%
-def array_snapshot(arr, include_z_delta: bool = False) -> dict[str, np.ndarray]:
+def array_snapshot(arr) -> dict[str, np.ndarray]:
     snap = {
         "vector": np.array(arr.vector, dtype=float).copy(),
         "s": np.array(arr.s, dtype=float).copy(),
@@ -96,10 +103,11 @@ def array_snapshot(arr, include_z_delta: bool = False) -> dict[str, np.ndarray]:
         "xp": np.array(arr.xp, dtype=float).copy(),
         "y": np.array(arr.y, dtype=float).copy(),
         "yp": np.array(arr.yp, dtype=float).copy(),
+        "px": np.array(arr.px, dtype=float).copy(),
+        "py": np.array(arr.py, dtype=float).copy(),
+        "z": np.array(arr.z, dtype=float).copy(),
+        "delta": np.array(arr.delta, dtype=float).copy(),
     }
-    if include_z_delta:
-        snap["z"] = np.array(arr.z, dtype=float).copy()
-        snap["delta"] = np.array(arr.delta, dtype=float).copy()
     return snap
 
 
@@ -109,14 +117,14 @@ def assert_snapshot_equal(left: dict, right: dict, atol: float = ATOL) -> None:
         np.testing.assert_allclose(left[key], right[key], atol=atol, rtol=0.0, err_msg=key)
 
 
-def assert_raises(fn, expected: type[Exception]) -> None:
+def assert_raises(fn, expected: type[Exception] | tuple[type[Exception], ...]) -> None:
     try:
         fn()
     except expected:
         return
     except Exception as exc:
-        raise AssertionError(f"expected {expected.__name__}, got {type(exc).__name__}: {exc}") from exc
-    raise AssertionError(f"expected {expected.__name__} but none was raised")
+        raise AssertionError(f"expected {expected}, got {type(exc).__name__}: {exc}") from exc
+    raise AssertionError(f"expected {expected} but none was raised")
 
 
 def returned_vector_is_isolated(arr) -> bool:
@@ -142,7 +150,7 @@ def plot_profile_parity(s_query: np.ndarray, py_x: np.ndarray, cpp_x: np.ndarray
 
 
 # %% [markdown]
-# ## Case 1: constructor parity (vector, s, and derived components)
+# ## Case 1: constructor parity (6D vector, s, and derived components)
 
 # %%
 py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
@@ -152,6 +160,11 @@ py_snap = array_snapshot(py_arr)
 cpp_snap = array_snapshot(cpp_arr)
 assert_snapshot_equal(py_snap, cpp_snap)
 np.testing.assert_allclose(py_snap["vector"], VECTOR, atol=ATOL, rtol=0.0)
+for arr_snap in (py_snap, cpp_snap):
+    np.testing.assert_allclose(arr_snap["z"], VECTOR[Z_ROW], atol=ATOL, rtol=0.0)
+    np.testing.assert_allclose(arr_snap["delta"], VECTOR[DELTA_ROW], atol=ATOL, rtol=0.0)
+    np.testing.assert_allclose(arr_snap["xp"], VECTOR[1] / (1.0 + VECTOR[DELTA_ROW]), atol=ATOL, rtol=0.0)
+    np.testing.assert_allclose(arr_snap["yp"], VECTOR[3] / (1.0 + VECTOR[DELTA_ROW]), atol=ATOL, rtol=0.0)
 assert len(py_arr) == len(cpp_arr) == N_POINTS
 display({"case1_py_snapshot": py_snap, "case1_cpp_snapshot": cpp_snap})
 print("Case 1 passed: constructor parity")
@@ -180,41 +193,42 @@ print("Case 2 passed: defensive copy of inputs")
 
 
 # %% [markdown]
-# ## Case 3: explicit `z` and `delta` parity
-
-# %%
-py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy(), Z_VALUES.copy(), DELTA_VALUES.copy())
-cpp_arr = cppegret.CoordinateArray(VECTOR.copy(), S_GRID.copy(), Z_VALUES.copy(), DELTA_VALUES.copy())
-
-py_snap = array_snapshot(py_arr, include_z_delta=True)
-cpp_snap = array_snapshot(cpp_arr, include_z_delta=True)
-assert_snapshot_equal(py_snap, cpp_snap)
-np.testing.assert_allclose(py_snap["z"], Z_VALUES, atol=ATOL, rtol=0.0)
-np.testing.assert_allclose(py_snap["delta"], DELTA_VALUES, atol=ATOL, rtol=0.0)
-display({"case3_py_snapshot": py_snap, "case3_cpp_snapshot": cpp_snap})
-print("Case 3 passed: explicit z and delta parity")
-
-
-# %% [markdown]
-# ## Case 4: omitted `z` and `delta` default to zeros in both backends
+# ## Case 3: `z` and `delta` rows are exposed as components
 
 # %%
 py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
 cpp_arr = cppegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
 
-np.testing.assert_allclose(np.asarray(py_arr.z), np.zeros(N_POINTS), atol=ATOL, rtol=0.0)
-np.testing.assert_allclose(np.asarray(py_arr.delta), np.zeros(N_POINTS), atol=ATOL, rtol=0.0)
-np.testing.assert_allclose(np.asarray(cpp_arr.z), np.zeros(N_POINTS), atol=ATOL, rtol=0.0)
-np.testing.assert_allclose(np.asarray(cpp_arr.delta), np.zeros(N_POINTS), atol=ATOL, rtol=0.0)
-print("Case 4 passed: default z and delta are zeros")
+py_snap = array_snapshot(py_arr)
+cpp_snap = array_snapshot(cpp_arr)
+assert_snapshot_equal(py_snap, cpp_snap)
+np.testing.assert_allclose(py_snap["z"], Z_VALUES, atol=ATOL, rtol=0.0)
+np.testing.assert_allclose(py_snap["delta"], DELTA_VALUES, atol=ATOL, rtol=0.0)
+display({"case3_py_snapshot": py_snap, "case3_cpp_snapshot": cpp_snap})
+print("Case 3 passed: z and delta components parity")
+
+
+# %% [markdown]
+# ## Case 4: angle setters store momenta using the current `delta`
+
+# %%
+py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
+cpp_arr = cppegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
+for arr in (py_arr, cpp_arr):
+    arr.xp = np.full(N_POINTS, XP_SET)
+    arr.yp = np.full(N_POINTS, YP_SET)
+    np.testing.assert_allclose(arr.px, XP_SET * (1.0 + DELTA_VALUES), atol=ATOL, rtol=0.0)
+    np.testing.assert_allclose(arr.py, YP_SET * (1.0 + DELTA_VALUES), atol=ATOL, rtol=0.0)
+assert_snapshot_equal(array_snapshot(py_arr), array_snapshot(cpp_arr))
+print("Case 4 passed: angle setters parity")
 
 
 # %% [markdown]
 # ## Case 5: `copy()` parity and independence of the copy
 
 # %%
-py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy(), Z_VALUES.copy(), DELTA_VALUES.copy())
-cpp_arr = cppegret.CoordinateArray(VECTOR.copy(), S_GRID.copy(), Z_VALUES.copy(), DELTA_VALUES.copy())
+py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
+cpp_arr = cppegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
 
 py_copy = py_arr.copy()
 cpp_copy = cpp_arr.copy()
@@ -283,8 +297,8 @@ print("Case 7 passed: append parity")
 # %%
 S_QUERY_INTERIOR = np.array([0.0, 0.25, 1.0, 1.5, 2.0, 3.0, 3.75])
 
-py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy(), Z_VALUES.copy(), DELTA_VALUES.copy())
-cpp_arr = cppegret.CoordinateArray(VECTOR.copy(), S_GRID.copy(), Z_VALUES.copy(), DELTA_VALUES.copy())
+py_arr = pyegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
+cpp_arr = cppegret.CoordinateArray(VECTOR.copy(), S_GRID.copy())
 
 py_coords = [py_arr.from_s(s) for s in S_QUERY_INTERIOR]
 cpp_coords = [cpp_arr.from_s(s) for s in S_QUERY_INTERIOR]
@@ -388,10 +402,6 @@ print("Case 14 passed: vector getter is isolated from internal storage")
 
 # %%
 INVALID_COORDINATE_USES = {
-    "constructor: z length": lambda m: m.CoordinateArray(VECTOR.copy(), S_GRID.copy(), Z_VALUES[:-1].copy()),
-    "constructor: delta length": lambda m: m.CoordinateArray(
-        VECTOR.copy(), S_GRID.copy(), Z_VALUES.copy(), DELTA_VALUES[:-1].copy()
-    ),
     "constructor: vector columns": lambda m: m.CoordinateArray(VECTOR[:, :-1].copy(), S_GRID.copy()),
     "s setter: length": lambda m: setattr(m.CoordinateArray(VECTOR.copy(), S_GRID.copy()), "s", S_GRID[:-1].copy()),
     "s setter: decreasing": lambda m: setattr(m.CoordinateArray(VECTOR.copy(), S_GRID.copy()), "s", S_GRID[::-1].copy()),
@@ -408,6 +418,10 @@ for name, use in INVALID_COORDINATE_USES.items():
             assert_raises(lambda: use(module), ValueError)
         except AssertionError as exc:
             raise AssertionError(f"{name} [{module.__name__}]: {exc}") from exc
+# A wrong row count is reported as ValueError (pyegret) or TypeError (pybind11 Eigen shape check in cppegret).
+for module in (pyegret, cppegret):
+    assert_raises(lambda: module.CoordinateArray(VECTOR[:4].copy(), S_GRID.copy()), (ValueError, TypeError))
+print("4-row vector rejected in both backends")
 print(f"Case 15 passed: {len(INVALID_COORDINATE_USES)} invalid uses rejected in both backends")
 
 

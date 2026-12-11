@@ -57,16 +57,102 @@ Eigen::ArrayXd egret::Element::s_array(const double length, const double ds,
 }
 
 /**
+ * @brief Canonical map of a leaf element. Leaf subclasses override it.
+ * @param vec0 Initial canonical vector
+ * @param ds Maximum step size
+ * @param method Integration method
+ * @return Canonical vector at the end of the element.
+ * @throws std::runtime_error always in the base class.
+ */
+egret::Vector6d egret::Element::map_vector(const egret::Vector6d &vec0, const double ds,
+    const IntegrationMethod method) const noexcept(false) {
+    throw std::runtime_error("Element::map_vector: not implemented in the base class.");
+}
+
+/**
+ * @brief Canonical map array along a leaf element. Leaf subclasses override it.
+ * @param vec0 Initial canonical vector
+ * @param ds Maximum step size
+ * @param endpoint Whether to include the endpoint
+ * @param method Integration method
+ * @return 6 x N canonical vectors.
+ * @throws std::runtime_error always in the base class.
+ */
+egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
+    const IntegrationMethod method) const noexcept(false) {
+    throw std::runtime_error("Element::map_vector_array: not implemented in the base class.");
+}
+
+/**
+ * @brief Propagate coordinate, envelope, and dispersion through a leaf element (no alignment offsets).
+ * @param cood Coordinate, updated in place.
+ * @param evlp Envelope (optional), updated in place.
+ * @param disp Dispersion (optional), updated in place.
+ * @param ds Maximum step size
+ * @param method Integration method
+ */
+void egret::Element::propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp,
+    const double ds, const IntegrationMethod method) const noexcept(false) {
+    const egret::Matrix6d M = transfer_matrix(cood, ds, method);
+    const egret::Vector6d vec_out = map_vector(cood.vector(), ds, method);
+    if (evlp) {
+        evlp->transfer(M.topLeftCorner<4, 4>(), length_);
+    }
+    if (disp) {
+        disp = Dispersion(eu::propagate_dispersion(M, disp->vector()), disp->s() + length_);
+    }
+    cood = Coordinate(vec_out, cood.s() + length_);
+}
+
+/**
+ * @brief Propagate arrays through a leaf element (no alignment offsets).
+ * @param cood Initial coordinate.
+ * @param evlp Initial envelope (optional).
+ * @param disp Initial dispersion (optional).
+ * @param ds Maximum step size
+ * @param endpoint Whether to include the endpoint
+ * @param method Integration method
+ * @return Coordinate, envelope, and dispersion arrays.
+ */
+std::tuple<std::optional<egret::CoordinateArray>, std::optional<egret::EnvelopeArray>,
+    std::optional<egret::DispersionArray>>
+egret::Element::propagate_leaf_array(const Coordinate &cood, const std::optional<Envelope> &evlp,
+    const std::optional<Dispersion> &disp, const double ds, const bool endpoint,
+    const IntegrationMethod method) const noexcept(false) {
+    const auto [M_array, s_ary] = transfer_matrix_array(cood, ds, endpoint, method);
+    const auto cood_array = CoordinateArray(map_vector_array(cood.vector(), ds, endpoint, method),
+                                            s_ary + cood.s());
+    std::optional<EnvelopeArray> evlp_array = std::nullopt;
+    if (evlp) {
+        std::vector<Eigen::Matrix4d> M4_array;
+        M4_array.reserve(M_array.size());
+        for (const auto &M : M_array) {
+            M4_array.push_back(M.topLeftCorner<4, 4>());
+        }
+        evlp_array = EnvelopeArray::transport(*evlp, M4_array, s_ary);
+    }
+    std::optional<DispersionArray> disp_array = std::nullopt;
+    if (disp) {
+        egret::Matrix6Xd disp_vector_array(egret::STATE_DIM, s_ary.size());
+        for (const size_t i : std::views::iota(0u, static_cast<size_t>(s_ary.size()))) {
+            disp_vector_array.col(i) = eu::propagate_dispersion(M_array[i], disp->vector());
+        }
+        disp_array = DispersionArray(disp_vector_array, s_ary + disp->s());
+    }
+    return std::make_tuple(std::optional<CoordinateArray>(cood_array), evlp_array, disp_array);
+}
+
+/**
  * @brief Get the transfer matrix for a given coordinate and step size.
  * @param cood0 Initial coordinate (optional)
  * @param ds Maximum step size for integration
  * @param method Integration method
- * @return Eigen::Matrix4d Transfer matrix of the element
+ * @return egret::Matrix6d Transfer matrix of the element
  */
-Eigen::Matrix4d egret::Element::transfer_matrix(
+egret::Matrix6d egret::Element::transfer_matrix(
     const std::optional<Coordinate> &cood0,
     const double ds, const IntegrationMethod method) const noexcept(false) {
-    Eigen::Matrix4d M = Eigen::Matrix4d::Identity();
+    egret::Matrix6d M = egret::Matrix6d::Identity();
     if (!elements_) {
         // Default: identity matrix
         //return M;
@@ -88,9 +174,9 @@ Eigen::Matrix4d egret::Element::transfer_matrix(
  * @param ds Maximum step size
  * @param endpoint Whether to include the endpoint
  * @param method Integration method
- * @return std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd> Array of transfer matrices and s array
+ * @return std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd> Array of transfer matrices and s array
  */
-std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>
+std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Element::transfer_matrix_array(
     const std::optional<Coordinate> &cood0,
     const double ds, const bool endpoint,
@@ -106,12 +192,14 @@ egret::Element::transfer_matrix_array(
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     double s = 0.0;
-    Eigen::Matrix4d M = Eigen::Matrix4d::Identity();
+    egret::Matrix6d M = egret::Matrix6d::Identity();
     Eigen::ArrayXd s_array;
-    std::vector<Eigen::Matrix4d> M_array;
+    std::vector<egret::Matrix6d> M_array;
     for (const auto &elem: *elements_) {
         const auto [M_sub_array, s_sub_array] = elem->transfer_matrix_array(cood, ds, false, method);
-        M_array.insert(M_array.end(), M_sub_array.begin(), M_sub_array.end());
+        for (const auto &M_sub : M_sub_array) {
+            M_array.push_back(M_sub * M);  // include the transfer matrix accumulated upstream
+        }
         const size_t prev_size = s_array.size();
         const size_t sub_size = s_sub_array.size();
         s_array.conservativeResize(prev_size + sub_size);
@@ -123,7 +211,7 @@ egret::Element::transfer_matrix_array(
     if (endpoint) {
         const size_t s_size = s_array.size();
         s_array.conservativeResize(s_size + 1);
-        s_array(s_size - 1) = s;
+        s_array(s_size) = s;
         M_array.push_back(M);
     }
     return std::make_tuple(M_array, s_array);
@@ -134,15 +222,14 @@ egret::Element::transfer_matrix_array(
  * @param cood0 Initial coordinate (optional)
  * @param ds Maximum step size for integration
  * @param method Integration method
- * @return Eigen::Vector4d Additive dispersion vector
+ * @return egret::Vector6d Additive dispersion vector
  */
-Eigen::Vector4d egret::Element::dispersion(
+egret::Vector6d egret::Element::dispersion(
     const std::optional<Coordinate> &cood0,
     const double ds, const IntegrationMethod method) const noexcept(false) {
     if (!elements_) {
-        // Default: zero dispersion
-        return Eigen::Vector4d::Zero();
-        //throw std::runtime_error("Element::dispersion: Do not call on base Element.");
+        // Leaf element: delta column of the transfer matrix without the trivial delta entry
+        return eu::additive_dispersion(transfer_matrix(cood0, ds, method));
     }
     Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
     cood.x(cood.x() - dx_);
@@ -151,7 +238,9 @@ Eigen::Vector4d egret::Element::dispersion(
     for (const auto &elem : *elements_) {
         std::tie(cood, std::ignore, disp) = elem->transfer(cood, std::nullopt, disp, ds, method);
     }
-    disp = eu::drift_dispersion(*disp, -ds_);
+    cood.x(cood.x() + dx_);
+    cood.y(cood.y() + dy_);
+    disp = eu::drift_dispersion(*disp, -ds_, cood);
     return disp->vector();
 }
 
@@ -161,45 +250,61 @@ Eigen::Vector4d egret::Element::dispersion(
  * @param ds Maximum step size
  * @param endpoint Whether to include the endpoint
  * @param method Integration method
- * @return std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd> Array of additive dispersion vectors and s array
+ * @return std::tuple<egret::Matrix6Xd, Eigen::ArrayXd> Array of additive dispersion vectors and s array
  */
-std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd>
+std::tuple<egret::Matrix6Xd, Eigen::ArrayXd>
 egret::Element::dispersion_array(const std::optional<Coordinate> &cood0,
     const double ds, const bool endpoint, const IntegrationMethod method) const noexcept(false) {
     if (!elements_) {
-        // Default: zero dispersion array
-        const auto s_array = this->s_array(ds, endpoint);
-        const auto disp_vec_array = Eigen::Matrix<double, 4, Eigen::Dynamic>::Zero(4, s_array.size());
-        return std::make_tuple(disp_vec_array, s_array);
-        //throw std::runtime_error("Element::dispersion_array: Do not call on base Element.");
+        // Leaf element: delta columns of the transfer matrices without the trivial delta entry
+        const auto [tmat_array, s_leaf] = transfer_matrix_array(cood0, ds, endpoint, method);
+        egret::Matrix6Xd disp_leaf(egret::STATE_DIM, s_leaf.size());
+        for (const size_t i : std::views::iota(0u, static_cast<size_t>(s_leaf.size()))) {
+            disp_leaf.col(i) = eu::additive_dispersion(tmat_array[i]);
+        }
+        return std::make_tuple(disp_leaf, s_leaf);
     }
     double s = 0.0;
     Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     std::optional<Dispersion> disp = Dispersion();
-    DispersionArray disp_array(Eigen::MatrixXd(4, 0), Eigen::ArrayXd(0));
+    DispersionArray disp_array(egret::Matrix6Xd(egret::STATE_DIM, 0), Eigen::ArrayXd(0));
+    CoordinateArray cood_track(egret::Matrix6Xd(egret::STATE_DIM, 0), Eigen::ArrayXd(0));
     //Eigen::ArrayXd s_array;
-    //Eigen::Matrix<double, 4, Eigen::Dynamic> disp_vec_array(4, 0);
+    //egret::Matrix6Xd disp_vec_array(4, 0);
     for (const auto &elem : *elements_) {
         const auto [disp_sub_array, s_sub_array] = elem->dispersion_array(cood, ds, false, method);
         const auto [tmat_array, _] = elem->transfer_matrix_array(cood, ds, false, method);
         const size_t sub_size = s_sub_array.size();
-        auto disp_upstream_array = Eigen::Matrix<double, 4, Eigen::Dynamic>(4, sub_size);
+        auto disp_upstream_array = egret::Matrix6Xd(egret::STATE_DIM, sub_size);
         for (const size_t i : std::views::iota(0u, sub_size)) {
             disp_upstream_array.col(i) = tmat_array[i] * disp->vector();
+        }
+        if (ds_ != 0.0) {
+            const auto [cood_sub, evlp_sub, disp_sub] = elem->transfer_array(cood, std::nullopt, std::nullopt, ds, false, method);
+            cood_track.append(cood_sub);
         }
         disp_array.append(DispersionArray(disp_sub_array + disp_upstream_array, s_sub_array + s));
         s += elem->length();
         std::tie(cood, std::ignore, disp) = elem->transfer(cood, std::nullopt, disp, ds, method);
     }
     if (endpoint) {
-        auto disp_sub_array = Eigen::Matrix<double, 4, Eigen::Dynamic>(4, 1);
+        auto disp_sub_array = egret::Matrix6Xd(egret::STATE_DIM, 1);
         disp_sub_array.col(0) = disp->vector();
         const auto s_sub_array = Eigen::ArrayXd::Constant(1, disp->s());
         disp_array.append(DispersionArray(disp_sub_array, s_sub_array));
+        if (ds_ != 0.0) {
+            cood_track.append(CoordinateArray(cood.vector(), Eigen::ArrayXd::Constant(1, cood.s())));
+        }
     }
-    disp_array = eu::drift_dispersion_array(disp_array, -ds_);
+    if (ds_ != 0.0) {
+        egret::Matrix6Xd vec = cood_track.vector_array();
+        vec.row(egret::IDX_X).array() += dx_;
+        vec.row(egret::IDX_Y).array() += dy_;
+        cood_track = CoordinateArray(vec, cood_track.s_array());
+    }
+    disp_array = eu::drift_dispersion_array(disp_array, -ds_, cood_track);
     return std::make_tuple(disp_array.vector_array(), disp_array.s_array());
 }
 
@@ -219,34 +324,24 @@ egret::Element::transfer(const Coordinate &cood0, const std::optional<Envelope> 
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_)) : std::nullopt;
+    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
     if (elements_) {
         for (const auto &elem : *elements_) {
             std::tie(cood, evlp, disp) = elem->transfer(cood, evlp, disp, ds, method);
         }
     } else {
-        const auto M = transfer_matrix(cood, ds, method); // Matrix4d
-        if (evlp) {
-            evlp->transfer(M, length_);
-        }
-        if (disp) {
-            const Eigen::Vector4d disp_v_out = M * disp->vector() + dispersion(cood, ds, method);
-            disp->vector(disp_v_out);
-            disp->s(disp->s() + length_);
-        }
-        cood.vector(M * cood.vector());
-        cood.s(cood.s() + length_);
+        propagate_leaf(cood, evlp, disp, ds, method);
     }
     cood.x(cood.x() + dx_);
     cood.y(cood.y() + dy_);
-    cood = eu::drift_coordinate(cood, -ds_);
     if (evlp) {
-        *evlp = eu::drift_envelope(*evlp, -ds_);
+        *evlp = eu::drift_envelope(*evlp, -ds_, cood);
     }
     if (disp) {
-        *disp = eu::drift_dispersion(*disp, -ds_);
+        *disp = eu::drift_dispersion(*disp, -ds_, cood);
     }
+    cood = eu::drift_coordinate(cood, -ds_);
     return std::make_tuple(cood, evlp, disp);
 }
 
@@ -268,8 +363,8 @@ egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Enve
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_)) : std::nullopt;
+    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
     std::optional<CoordinateArray> cood_array = std::nullopt;
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     std::optional<DispersionArray> disp_array = std::nullopt;
@@ -295,12 +390,10 @@ egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Enve
         }
         if (endpoint || !cood_array) {
             const Eigen::ArrayXd s_array = Eigen::ArrayXd::Constant(1, cood.s());
-            const Eigen::ArrayXd z_array = Eigen::ArrayXd::Constant(1, cood.z());
-            const Eigen::ArrayXd delta_array = Eigen::ArrayXd::Constant(1, cood.delta());
             if (cood_array) {
-                cood_array->append(CoordinateArray(cood.vector(), s_array, z_array, delta_array));
+                cood_array->append(CoordinateArray(cood.vector(), s_array));
             } else {
-                cood_array = CoordinateArray(cood.vector(), s_array, z_array, delta_array);
+                cood_array = CoordinateArray(cood.vector(), s_array);
             }
             if (evlp) {
                 const auto evlp_end = std::vector<Eigen::Matrix4d>{evlp->cov()};
@@ -314,7 +407,7 @@ egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Enve
                 }
             }
             if (disp) {
-                const auto disp_end = Eigen::Matrix<double, 4, Eigen::Dynamic>(disp->vector());
+                const auto disp_end = egret::Matrix6Xd(disp->vector());
                 if (disp_array) {
                     disp_array->append(DispersionArray(disp_end, s_array));
                 } else {
@@ -323,36 +416,17 @@ egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Enve
             }
         }
     } else {
-        const auto [M_array, s_array] = transfer_matrix_array(cood, ds, endpoint, method); // vector<Matrix4d>, ArrayXd
-        const size_t n = s_array.size();
-        Eigen::Matrix<double, 4, Eigen::Dynamic> cood_vector_array(4, n);
-        for (const size_t i : std::views::iota(0u, n)) {
-            cood_vector_array.col(i) = M_array[i] * cood.vector();
-        }
-        cood_array = CoordinateArray(cood_vector_array, s_array + cood.s(),
-                                     Eigen::ArrayXd::Constant(n, cood.z()),
-                                     Eigen::ArrayXd::Constant(n, cood.delta()));
-        if (evlp) {
-            evlp_array = EnvelopeArray::transport(*evlp, M_array, s_array);
-        }
-        if (disp) {
-            const auto [dispersion, _] = dispersion_array(cood, ds, endpoint, method); // Matrix<double, 4, Dynamic>
-            Eigen::Matrix<double, 4, Eigen::Dynamic> disp_vector_array(4, n);
-            for (const size_t i : std::views::iota(0u, n)) {
-                disp_vector_array.col(i) = M_array[i] * disp->vector() + dispersion.col(i);
-            }
-            disp_array = DispersionArray(disp_vector_array, s_array + disp->s());
-        }
+        std::tie(cood_array, evlp_array, disp_array) = propagate_leaf_array(cood, evlp, disp, ds, endpoint, method);
     }
     cood_array->x_array(cood_array->x_array() + dx_);
     cood_array->y_array(cood_array->y_array() + dy_);
-    *cood_array = eu::drift_coordinate_array(*cood_array, -ds_);
     if (evlp_array) {
-        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_);
+        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_, *cood_array);
     }
     if (disp_array) {
-        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_);
+        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_, *cood_array);
     }
+    *cood_array = eu::drift_coordinate_array(*cood_array, -ds_);
     return std::make_tuple(*cood_array, evlp_array, disp_array);
 }
 
@@ -430,9 +504,9 @@ egret::Element::get_element_from_s(const double s) const noexcept(false) {
  * @param cood0 Initial coordinate at position s
  * @param ds Maximum step size
  * @param method Integration method
- * @return Eigen::Matrix4d Transfer matrix from position s to the end of the element
+ * @return egret::Matrix6d Transfer matrix from position s to the end of the element
  */
-Eigen::Matrix4d egret::Element::transfer_matrix_from_s(const double s,
+egret::Matrix6d egret::Element::transfer_matrix_from_s(const double s,
     const egret::Coordinate &cood0, const double ds,
     const IntegrationMethod method) const noexcept(false) {
     if (s < 0. || s > length_) {
@@ -443,14 +517,14 @@ Eigen::Matrix4d egret::Element::transfer_matrix_from_s(const double s,
     cood.y(cood.y() - dy_);
     if (elements_) {
         double s_accum = 0.;
-        Eigen::Matrix4d M_total = Eigen::Matrix4d::Identity();
+        egret::Matrix6d M_total = egret::Matrix6d::Identity();
         for (const auto &elem : *elements_) {
             if (s >= s_accum && s < s_accum + elem->length()) {
                 M_total = elem->transfer_matrix_from_s(s - s_accum, cood, ds, method);
                 std::tie(cood, std::ignore, std::ignore) = elem->transfer_from_s(s - s_accum,
                     cood, std::nullopt, std::nullopt, ds, method);
             } else if (s < s_accum) {
-                const auto M = elem->transfer_matrix(cood, ds, method); // Matrix4d
+                const auto M = elem->transfer_matrix(cood, ds, method); // Matrix6d
                 M_total = M * M_total;
                 std::tie(cood, std::ignore, std::ignore) = elem->transfer(cood,
                     std::nullopt, std::nullopt, ds, method);
@@ -497,8 +571,8 @@ egret::Element::transfer_from_s(const double s, const Coordinate &cood0,
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_)) : std::nullopt;
+    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
     if (elements_) {
         double s_accum = 0.;
         for (const auto &elem : *elements_) {
@@ -511,26 +585,17 @@ egret::Element::transfer_from_s(const double s, const Coordinate &cood0,
         }
     } else {
         const auto elem = partial_element_from_s(s);
-        const auto tmat = elem->transfer_matrix(cood, ds, method);
-        const auto cood_vec = tmat * cood.vector();
-        if (evlp) {
-            evlp->transfer(tmat, length_ - s);
-        }
-        if (disp) {
-            const auto disp_vec = tmat * disp->vector() + elem->dispersion(cood, ds, method);
-            disp = Dispersion(disp_vec, disp->s() + length_ - s);
-        }
-        cood = Coordinate(cood_vec, cood.s() + length_ - s, cood.z(), cood.delta());
+        elem->propagate_leaf(cood, evlp, disp, ds, method);
     }
     cood.x(cood.x() + dx_);
     cood.y(cood.y() + dy_);
-    cood = eu::drift_coordinate(cood, -ds_);
     if (evlp) {
-        *evlp = eu::drift_envelope(*evlp, -ds_);
+        *evlp = eu::drift_envelope(*evlp, -ds_, cood);
     }
     if (disp) {
-        *disp = eu::drift_dispersion(*disp, -ds_);
+        *disp = eu::drift_dispersion(*disp, -ds_, cood);
     }
+    cood = eu::drift_coordinate(cood, -ds_);
     return std::make_tuple(cood, evlp, disp);
 }
 
@@ -555,10 +620,9 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_)) : std::nullopt;
-    auto cood_array = CoordinateArray(Eigen::Matrix<double, 4, Eigen::Dynamic>(), Eigen::ArrayXd(),
-                                        Eigen::ArrayXd(), Eigen::ArrayXd());
+    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+    auto cood_array = CoordinateArray(egret::Matrix6Xd(egret::STATE_DIM, 0), Eigen::ArrayXd());
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     std::optional<DispersionArray> disp_array = std::nullopt;
     if (elements_) {
@@ -605,9 +669,7 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
         }
         if (endpoint || cood_array.s_array().size() == 0) {
             const Eigen::ArrayXd s_array = Eigen::ArrayXd::Constant(1, cood.s());
-            const Eigen::ArrayXd z_array = Eigen::ArrayXd::Constant(1, cood.z());
-            const Eigen::ArrayXd delta_array = Eigen::ArrayXd::Constant(1, cood.delta());
-            cood_array.append(CoordinateArray(cood.vector(), s_array, z_array, delta_array));
+            cood_array.append(CoordinateArray(cood.vector(), s_array));
             if (evlp) {
                 const auto cov_end = std::vector<Eigen::Matrix4d>{evlp->cov()};
                 const std::vector<Eigen::Matrix2d> T_end{evlp->T()};
@@ -621,7 +683,7 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
                 }
             }
             if (disp) {
-                const auto disp_end = Eigen::Matrix<double, 4, Eigen::Dynamic>(disp->vector());
+                const auto disp_end = egret::Matrix6Xd(disp->vector());
                 const auto disp_s_array = Eigen::ArrayXd::Constant(1, disp->s());
                 if (disp_array) {
                     disp_array->append(DispersionArray(disp_end, disp_s_array));
@@ -632,36 +694,19 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
         }
     } else {
         const auto elem = partial_element_from_s(s);
-        const auto [M_array, s_array] = elem->transfer_matrix_array(cood, ds, endpoint, method);
-        const size_t n = s_array.size();
-        Eigen::Matrix<double, 4, Eigen::Dynamic> cood_vector_array(4, n);
-        for (const size_t i : std::views::iota(0u, n)) {
-            cood_vector_array.col(i) = M_array[i] * cood.vector();
-        }
-        cood_array = CoordinateArray(cood_vector_array, s_array + cood.s(),
-                                        Eigen::ArrayXd::Constant(n, cood.z()),
-                                        Eigen::ArrayXd::Constant(n, cood.delta()));
-        if (evlp) {
-            evlp_array = EnvelopeArray::transport(*evlp, M_array, s_array);
-        }
-        if (disp) {
-            const auto [disp_add, _] = elem->dispersion_array(cood, ds, endpoint, method);
-            Eigen::Matrix<double, 4, Eigen::Dynamic> disp_vector_array(4, n);
-            for (const size_t i : std::views::iota(0u, n)) {
-                disp_vector_array.col(i) = M_array[i] * disp->vector() + disp_add.col(i);
-            }
-            disp_array = DispersionArray(disp_vector_array, s_array + disp->s());
-        }
+        std::optional<CoordinateArray> cood_leaf;
+        std::tie(cood_leaf, evlp_array, disp_array) = elem->propagate_leaf_array(cood, evlp, disp, ds, endpoint, method);
+        cood_array = *cood_leaf;
     }
     cood_array.x_array(cood_array.x_array() + dx_);
     cood_array.y_array(cood_array.y_array() + dy_);
-    cood_array = eu::drift_coordinate_array(cood_array, -ds_);
     if (evlp_array) {
-        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_);
+        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_, cood_array);
     }
     if (disp_array) {
-        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_);
+        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_, cood_array);
     }
+    cood_array = eu::drift_coordinate_array(cood_array, -ds_);
     return std::make_tuple(cood_array, evlp_array, disp_array);
 }
 

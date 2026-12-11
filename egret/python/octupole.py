@@ -121,7 +121,7 @@ class Octupole(OctupoleABC, NonlinearMultipole):
     def get_k(self, cood: Coordinate) -> Tuple[complex, complex]:
         '''
         Calculate dipole and quadrupole strengths at given coordinate.
-        x' + j y' = - k0 L - k1 L (x - j y)
+        dpx + j dpy = - k0 - k1 (x - j y) per unit length
 
         Args:
             cood Coordinate: Coordinate.
@@ -130,9 +130,9 @@ class Octupole(OctupoleABC, NonlinearMultipole):
             complex: Dipole strength [1/m].
             complex: Quadrupole strength [1/m^2].
         '''
-        k3 = self._k3 / (1. + cood.delta)
-        k0x, k0y = self.k0x / (1. + cood.delta), self.k0y / (1. + cood.delta)
-        k1 = self._k1 / (1. + cood.delta)
+        k3 = self._k3
+        k0x, k0y = self.k0x, self.k0y
+        k1 = self._k1
         x, y = cood.x, cood.y
         k0 = k3 * (x**3 / 6. - 0.5 * x * y**2 + 1.j * (y**3 / 6. - 0.5 * x**2 * y)) \
             + k0x + 1.j * k0y + k1 * np.exp(2.j * self._tilt_quad) * (x - 1.j * y)

@@ -40,8 +40,34 @@ protected:
     //!< Kick angle in the y direction (radians)
     double kick_y_;
 
-    // Compute effective kick angles considering tilt and momentum deviation
-    std::tuple<double, double> tilted_kick(double delta=0.0) const noexcept;
+    /**
+     * @brief Canonical momentum kick (dpx, dpy) over the whole magnet, rotated by the tilt angle.
+     * @return Tuple of (dpx, dpy)
+     */
+    std::tuple<double, double> tilted_kick() const noexcept;
+
+    /**
+     * @brief Fraction of the kick applied up to s (1 for a zero-length magnet, i.e. a thin kick).
+     * @param s Position from the entrance [m]
+     * @return Fraction in [0, 1]
+     */
+    double kick_fraction(double s) const noexcept;
+
+    /**
+     * @brief Exact map of H = (px^2 + py^2) / 2 - (kx x + ky y) / L up to the position s.
+     * @param vec0 Initial canonical vector
+     * @param s Position from the entrance [m]
+     * @return Canonical vector at s
+     */
+    egret::Vector6d map_to(const egret::Vector6d &vec0, double s) const noexcept;
+
+    /**
+     * @brief Jacobian of the map up to the position s.
+     * @param vec0 Initial canonical vector
+     * @param s Position from the entrance [m]
+     * @return 6 x 6 Jacobian
+     */
+    egret::Matrix6d jacobian_to(const egret::Vector6d &vec0, double s) const noexcept;
 
 public:
     /**
@@ -121,58 +147,47 @@ public:
     }
 
     /**
-     * @brief Get the transfer matrix for the steering magnet.
-     * @param cood0 Input coordinate (not used here)
-     * @param ds Maximum step size for integration (not used here)
+     * @brief Transfer matrix (Jacobian of the map at cood0) of the steering magnet.
+     * @param cood0 Initial coordinate (zero if omitted)
+     * @param ds Step size (not used here)
      * @param method Integration method (not used here)
-     * @return Eigen::Matrix4d Transfer matrix
+     * @return 6 x 6 transfer matrix
      */
-    Eigen::Matrix4d transfer_matrix(std::optional<Coordinate> const &cood0 = std::nullopt,
-        const double ds=0.1, IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override {
-        (void)cood0; // unused parameter
-        (void)ds; // unused parameter
-        (void)method; // unused parameter
-        return Drift::transfer_matrix(length_);
-    }
+    egret::Matrix6d transfer_matrix(std::optional<Coordinate> const &cood0 = std::nullopt,
+        const double ds=0.1, IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     /**
-     * @brief Get an array of transfer matrices for the steering magnet.
-     * @param cood0 Input coordinate (not used here)
-     * @param ds Maximum step size for integration (not used here)
-     * @param endpoint Whether to include the endpoint
+     * @brief Array of transfer matrices along the steering magnet.
+     * @param cood0 Initial coordinate (zero if omitted)
+     * @param ds Maximum step size
+     * @param endpoint Include endpoint
      * @param method Integration method (not used here)
-     * @return std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd> Array of transfer matrices and s array
+     * @return Array of 6 x 6 transfer matrices and the s array
      */
-    std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
     transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt,
         const double ds = 0.1, const bool endpoint = false,
-        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override {
-        (void)cood0; // unused parameter
-        (void)method; // unused parameter
-        return Drift::transfer_matrix_array(length_, ds, endpoint);
-    }
-
-    // Additive dispersion function at the end of the steering magnet.
-    Eigen::Vector4d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt, double ds=0.1,
         const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Array of additive dispersion functions along the steering magnet.
-    std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd>
-    dispersion_array(const std::optional<Coordinate> &cood0 = std::nullopt,
-        double ds=0.1, bool endpoint=false,
+    /**
+     * @brief Canonical map of the steering magnet (uniform transverse kick over its length).
+     * @param vec0 Initial canonical vector
+     * @param ds Step size (not used here)
+     * @param method Integration method (not used here)
+     * @return Canonical vector at the end of the magnet
+     */
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
         IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Calculate Coordinate, Envelope, and Dispersion after the steering magnet.
-    std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>
-    transfer(const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt, double ds=0.1,
-        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
-
-    // Calculate CoordinateArray, EnvelopeArray, and DispersionArray along the steering magnet.
-    std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
-    transfer_array(const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, bool endpoint=false,
+    /**
+     * @brief Canonical map array along the steering magnet.
+     * @param vec0 Initial canonical vector
+     * @param ds Maximum step size
+     * @param endpoint Include endpoint
+     * @param method Integration method (not used here)
+     * @return 6 x N canonical vectors
+     */
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false,
         IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     /**

@@ -231,7 +231,7 @@ class Element(Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
         pass
 
@@ -248,8 +248,40 @@ class Element(Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
+        '''
+        pass
+
+    @abstractmethod
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of an element without sub-elements, in the element frame (no alignment offsets).
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m] for integration.
+            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vector at the end of the element.
+        '''
+        pass
+
+    @abstractmethod
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
+                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array along an element without sub-elements, in the element frame (no alignment offsets).
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m].
+            endpoint bool: If True, include the endpoint.
+            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
         '''
         pass
 
@@ -264,7 +296,7 @@ class Element(Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_x', eta_y, eta_y'].
+            npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_px, eta_y, eta_py, eta_z, 0].
         '''
         pass
 
@@ -281,7 +313,7 @@ class Element(Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: Dispersion array of shape (4, N).
+            npt.NDArray[np.floating]: Dispersion array of shape (6, N).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         pass
@@ -373,7 +405,7 @@ class Element(Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}') (not used in the base class).
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix from s to the end of the element.
+            npt.NDArray[np.floating]: 6x6 transfer matrix from s to the end of the element.
         '''
         pass
 

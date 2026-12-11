@@ -72,6 +72,18 @@ Notes:
  a CMake build under `egret/cpp` and copy the produced `cppegret` shared object
  into the `egret/` package directory for local testing.
 
+## Coordinates and Hamiltonian (v0.4.0)
+
+- The state is the canonical 6D vector `[x, px, y, py, z, delta]` (`Coordinate`, `Dispersion`, 6xN arrays). Transfer matrices are 6x6;
+  `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
+- `z = s - beta0 c t`, `delta = (E - E0)/(beta0 c P0)` with `beta0 = 1`. `x' = px/(1 + delta)` and `y' = py/(1 + delta)` are derived
+  on demand (`Coordinate.xp`, `Coordinate.yp`).
+- Tracking uses the strict second-order Hamiltonian in all six variables: `H = (px^2 + py^2)/2 + element terms`, so there is no
+  chromaticity. A dipole has `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x` and `dz/ds = -h x`; other elements leave `z` unchanged.
+  Maps agree with v0.3.3 only at `delta = 0`.
+- `Dispersion` is `[eta_x, eta_px, eta_y, eta_py, eta_z, 0]`; the additive element dispersion is the `delta` column of the transfer matrix.
+  `Ring.update(delta)` finds the closed orbit over `(x, px, y, py)` at fixed `delta`.
+
 ## Testing Environment and Notebook Placement
 
 - Use `tests/environment.yml` to create the dedicated test conda environment (name: `egret`).

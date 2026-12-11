@@ -85,11 +85,10 @@ void egret::Envelope::calc_eigenmode(
     const auto T_s = adjoint(T_); // adjoint of T (Matrix2d)
     tau_ = std::sqrt(1.0 - T_.determinant());
     const double chi = 1.0 / (2.0 * tau_ * tau_ - 1.0);
-    const double sqrtchi = std::sqrt(chi);
     const auto Sxx = cov_.block<2, 2>(0, 0); // Matrix2d
     const auto Syy = cov_.block<2, 2>(2, 2); // Matrix2d
-    U_ = sqrtchi * (tau_ * tau_ * Sxx - T_s * Syy * T_s.transpose());
-    V_ = sqrtchi * (tau_ * tau_ * Syy - T_ * Sxx * T_.transpose());
+    U_ = chi * (tau_ * tau_ * Sxx - T_s * Syy * T_s.transpose());
+    V_ = chi * (tau_ * tau_ * Syy - T_ * Sxx * T_.transpose());
 }
 
 /**
@@ -114,26 +113,28 @@ void egret::Envelope::transfer(const Eigen::Matrix4d &M, const double length) no
     cov_ = M * cov_ * M.transpose();
     // Update longitudinal position
     s_ += length;
-    // Update T_, tau_, U_, V_, psix_, psiy_
-    const auto Mxx = M.block<2,2>(0,0); // Matrix2d
-    const auto Mxy = M.block<2,2>(0,2); // Matrix2d
-    const auto Myx = M.block<2,2>(2,0); // Matrix2d
-    const auto Myy = M.block<2,2>(2,2); // Matrix2d
-    const auto Mxx_s = adjoint(Mxx); // adjoint of Mxx
-    const auto Mxy_s = adjoint(Mxy); // adjoint of Mxy
-    const auto T_s = adjoint(T_); // adjoint of T_ (Matrix2d)
+    // Update T_, tau_, U_, V_, psix_, psiy_.
+    // All intermediates are evaluated eagerly (Eigen::Matrix2d, not lazy expressions): they depend on the old T_ and
+    // tau_, which are overwritten below.
+    const Eigen::Matrix2d Mxx = M.block<2,2>(0,0); // Matrix2d
+    const Eigen::Matrix2d Mxy = M.block<2,2>(0,2); // Matrix2d
+    const Eigen::Matrix2d Myx = M.block<2,2>(2,0); // Matrix2d
+    const Eigen::Matrix2d Myy = M.block<2,2>(2,2); // Matrix2d
+    const Eigen::Matrix2d Mxx_s = adjoint(Mxx); // adjoint of Mxx
+    const Eigen::Matrix2d Mxy_s = adjoint(Mxy); // adjoint of Mxy
+    const Eigen::Matrix2d T_s = adjoint(T_); // adjoint of T_ (Matrix2d)
     const double bu0 = bu();
     const double bv0 = bv();
     const double au0 = au();
     const double av0 = av();
-    const auto tauMu = tau_ * Mxx - Mxy * T_; // Matrix2d
-    const auto tauMv = tau_ * Myy + Myx * T_s; // Matrix2d
+    const Eigen::Matrix2d tauMu = tau_ * Mxx - Mxy * T_; // Matrix2d
+    const Eigen::Matrix2d tauMv = tau_ * Myy + Myx * T_s; // Matrix2d
     const double tau = std::sqrt(0.5 * (tauMu.determinant() + tauMv.determinant()));
-    const auto Mu = tauMu / tau; // Matrix2d
-    const auto Mv = tauMv / tau; // Matrix2d
-    const auto Mu_s = adjoint(Mu); // adjoint of Mu (Matrix2d)
-    const auto Mv_T1 = tau_ * Mxy_s + T_ * Mxx_s; // Matrix2d
-    const auto T1Mu = -tau_ * Myx + Myy * T_; // Matrix2d
+    const Eigen::Matrix2d Mu = tauMu / tau; // Matrix2d
+    const Eigen::Matrix2d Mv = tauMv / tau; // Matrix2d
+    const Eigen::Matrix2d Mu_s = adjoint(Mu); // adjoint of Mu (Matrix2d)
+    const Eigen::Matrix2d Mv_T1 = tau_ * Mxy_s + T_ * Mxx_s; // Matrix2d
+    const Eigen::Matrix2d T1Mu = -tau_ * Myx + Myy * T_; // Matrix2d
     T_ = 0.5 * (Mv * Mv_T1 + T1Mu * Mu_s);
     tau_ = tau;
     U_ = Mu * U_ * Mu.transpose();

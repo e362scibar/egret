@@ -23,6 +23,8 @@ from ..base.basearray import BaseArray as BaseArrayABC
 import numpy as np
 import numpy.typing as npt
 
+STATE_DIM = 6
+
 def read_only_view(arr: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
     '''
     Return a read-only view of an array that shares its memory.
@@ -110,16 +112,16 @@ class BaseArray(BaseArrayABC):
 
     def _check_vector(self, vector: npt.NDArray[np.floating]) -> None:
         '''
-        Check that a 4xN vector array has one column per element of s.
+        Check that a 6xN vector array has one column per element of s.
 
         Args:
-            vector npt.NDArray[np.floating]: 4xN array.
+            vector npt.NDArray[np.floating]: 6xN array.
 
         Raises:
             ValueError: If vector is not 2-D or its number of columns does not match s.
         '''
-        if vector.ndim != 2:
-            raise ValueError(f"vector must be 2-D; got shape {vector.shape}.")
+        if vector.ndim != 2 or vector.shape[0] != STATE_DIM:
+            raise ValueError(f"vector must have shape ({STATE_DIM}, N); got {vector.shape}.")
         self._check_length(vector.shape[1], "vector")
 
     def __len__(self) -> int:

@@ -30,7 +30,7 @@ import egret.python as pyegret
 
 from _ci_helpers import assert_close
 
-VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4])
+VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4, 3.0e-5, 1.0])  # eta_x, eta_px, eta_y, eta_py, eta_z, eta_delta
 
 
 @pytest.fixture(params=[pyegret, cppegret], ids=["pyegret", "cppegret"])
@@ -40,13 +40,13 @@ def backend(request):
 
 def test_default_constructor_is_zero(backend):
     disp = backend.Dispersion()
-    assert_close(disp.vector, np.zeros(4))
+    assert_close(disp.vector, np.zeros(6))
     assert_close(disp.s, 0.0)
 
 
 def test_components_and_position(backend):
     disp = backend.Dispersion(VECTOR.copy(), 0.2)
-    assert_close([disp.x, disp.xp, disp.y, disp.yp], VECTOR)
+    assert_close([disp.x, disp.px, disp.y, disp.py, disp.z, disp.delta], VECTOR)
     assert_close(disp.s, 0.2)
 
 

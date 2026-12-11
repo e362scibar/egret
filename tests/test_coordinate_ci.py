@@ -30,7 +30,7 @@ import egret.python as pyegret
 
 from _ci_helpers import assert_close
 
-VECTOR = np.array([1.0e-3, -2.0e-4, 3.0e-3, -4.0e-4])
+VECTOR = np.array([1.0e-3, -2.0e-4, 3.0e-3, -4.0e-4, -0.03, 2.5e-4])  # x, px, y, py, z, delta
 
 
 @pytest.fixture(params=[pyegret, cppegret], ids=["pyegret", "cppegret"])
@@ -40,25 +40,25 @@ def backend(request):
 
 def test_default_constructor_is_zero(backend):
     cood = backend.Coordinate()
-    assert_close(cood.vector, np.zeros(4))
-    assert_close([cood.s, cood.z, cood.delta], [0.0, 0.0, 0.0])
+    assert_close(cood.vector, np.zeros(6))
+    assert_close(cood.s, 0.0)
 
 
 def test_constructor_components_and_accessors(backend):
-    cood = backend.Coordinate(VECTOR.copy(), 12.5, -0.03, 2.5e-4)
-    assert_close([cood.x, cood.xp, cood.y, cood.yp], VECTOR)
-    assert_close([cood.s, cood.z, cood.delta], [12.5, -0.03, 2.5e-4])
+    cood = backend.Coordinate(VECTOR.copy(), 12.5)
+    assert_close([cood.x, cood.px, cood.y, cood.py, cood.z, cood.delta], VECTOR)
+    assert_close(cood.s, 12.5)
 
 
 def test_constructor_copies_its_input(backend):
     vector = VECTOR.copy()
-    cood = backend.Coordinate(vector, 0.0, 0.0, 0.0)
+    cood = backend.Coordinate(vector, 0.0)
     vector[:] = 999.0
     assert_close(cood.vector, VECTOR, err_msg="coordinate follows the input array")
 
 
 def test_copy_is_independent(backend):
-    cood = backend.Coordinate(VECTOR.copy(), 1.0, 0.0, 0.0)
+    cood = backend.Coordinate(VECTOR.copy(), 1.0)
     copied = cood.copy()
     assert copied is not cood
     copied.x = copied.x + 1.0
@@ -68,13 +68,36 @@ def test_copy_is_independent(backend):
 
 def test_vector_setter_replaces_components(backend):
     cood = backend.Coordinate(VECTOR.copy())
-    cood.vector = np.array([1.0, 2.0, 3.0, 4.0])
-    assert_close([cood.x, cood.xp, cood.y, cood.yp], [1.0, 2.0, 3.0, 4.0])
+    cood.vector = np.arange(1.0, 7.0)
+    assert_close([cood.x, cood.px, cood.y, cood.py, cood.z, cood.delta], np.arange(1.0, 7.0))
+
+
+def test_angles_are_derived_from_momenta_and_delta(backend):
+    cood = backend.Coordinate(VECTOR.copy())
+    assert_close(cood.xp, VECTOR[1] / (1.0 + VECTOR[5]))
+    assert_close(cood.yp, VECTOR[3] / (1.0 + VECTOR[5]))
+
+
+def test_angle_setters_store_momenta_using_current_delta(backend):
+    cood = backend.Coordinate(VECTOR.copy())
+    cood.xp = 2.0e-3
+    cood.yp = -3.0e-3
+    assert_close(cood.px, 2.0e-3 * (1.0 + VECTOR[5]))
+    assert_close(cood.py, -3.0e-3 * (1.0 + VECTOR[5]))
+    assert_close([cood.xp, cood.yp], [2.0e-3, -3.0e-3])
+
+
+@pytest.mark.parametrize("size", [0, 4, 5, 7])
+def test_constructor_rejects_wrong_vector_size(size):
+    with pytest.raises(ValueError):
+        pyegret.Coordinate(np.zeros(size))
+    with pytest.raises((ValueError, TypeError)):
+        cppegret.Coordinate(np.zeros(size))
 
 
 def test_backends_agree_on_components_and_copy():
-    py = pyegret.Coordinate(VECTOR.copy(), 12.5, -0.03, 2.5e-4)
-    cpp = cppegret.Coordinate(VECTOR.copy(), 12.5, -0.03, 2.5e-4)
+    py = pyegret.Coordinate(VECTOR.copy(), 12.5)
+    cpp = cppegret.Coordinate(VECTOR.copy(), 12.5)
     assert_close(cpp.vector, py.vector)
-    assert_close([cpp.s, cpp.z, cpp.delta], [py.s, py.z, py.delta])
+    assert_close([cpp.s, cpp.xp, cpp.yp], [py.s, py.xp, py.yp])
     assert_close(cpp.copy().vector, py.copy().vector)

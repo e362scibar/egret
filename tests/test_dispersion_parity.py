@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -83,7 +83,7 @@ def assert_snapshot_equal(left: dict, right: dict, atol: float = 1.0e-14) -> Non
 
 
 def plot_vector_parity(py_vector: np.ndarray, cpp_vector: np.ndarray, title: str) -> None:
-    labels = ["eta_x", "eta_xp", "eta_y", "eta_yp"]
+    labels = ["eta_x", "eta_px", "eta_y", "eta_py", "eta_z", "eta_delta"]
     indices = np.arange(len(labels), dtype=float)
     width = 0.35
 
@@ -115,7 +115,8 @@ print("Case 1 passed: default constructor parity")
 # ## Case 2: constructor parity + defensive copy from input vector
 
 # %%
-input_vector_py = np.array([2.0e-3, -1.0e-4, 7.0e-5, -3.0e-5], dtype=float)
+EXPECTED_VECTOR = np.array([2.0e-3, -1.0e-4, 7.0e-5, -3.0e-5, 4.0e-4, 0.0], dtype=float)
+input_vector_py = np.array([2.0e-3, -1.0e-4, 7.0e-5, -3.0e-5, 4.0e-4, 0.0], dtype=float)
 input_vector_cpp = input_vector_py.copy()
 
 py_disp = pyegret.Dispersion(input_vector_py, s=42.0)
@@ -125,8 +126,11 @@ input_vector_py[0] = 999.0
 input_vector_cpp[0] = 999.0
 
 assert_snapshot_equal(snapshot(py_disp), snapshot(cpp_disp))
-assert not np.isclose(py_disp.vector[0], 999.0)
-assert not np.isclose(cpp_disp.vector[0], 999.0)
+for disp in (py_disp, cpp_disp):
+    np.testing.assert_allclose(disp.vector, EXPECTED_VECTOR, atol=1.0e-14, rtol=0.0)
+    np.testing.assert_allclose(
+        [disp.x, disp.px, disp.y, disp.py, disp.z, disp.delta], EXPECTED_VECTOR, atol=1.0e-14, rtol=0.0
+    )
 display({"case2_py_snapshot": snapshot(py_disp), "case2_cpp_snapshot": snapshot(cpp_disp)})
 plot_vector_parity(snapshot(py_disp)["vector"], snapshot(cpp_disp)["vector"], "Case 2 vector parity")
 print("Case 2 passed: constructor parity and defensive copy")

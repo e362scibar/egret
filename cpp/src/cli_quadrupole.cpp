@@ -23,46 +23,48 @@
 #include "egret/quadrupole.hpp"
 #include "egret/drift.hpp"
 
+namespace {
+
+    /// Number of printed rows and columns (the transverse block of the 6x6 transfer matrix)
+    constexpr int PRINT_DIM = 4;
+
+    /// @brief Print the transverse 4x4 block of a transfer matrix as rows.
+    void print_transverse_block(const egret::Matrix6d &tmat) {
+        for (int i = 0; i < PRINT_DIM; ++i) {
+            for (int j = 0; j < PRINT_DIM; ++j) {
+                std::cout << tmat(i, j);
+                if (j < PRINT_DIM - 1) {
+                    std::cout << ' ';
+                }
+            }
+            std::cout << '\n';
+        }
+    }
+
+} // namespace
+
 int main(int argc, char **argv) {
     double length = 0.5;
     double k1 = 1.2;
     double tilt = 0.13;
-    double delta = 0.0;
-    if (argc > 1) length = std::atof(argv[1]);
-    if (argc > 2) k1 = std::atof(argv[2]);
-    if (argc > 3) tilt = std::atof(argv[3]);
-    const double k1_eff = k1 / (1.0 + delta);
-    const auto R = egret::Quadrupole::rotation_matrix(tilt);
-    Eigen::Matrix4d t = egret::Quadrupole::transfer_matrix(length, k1_eff, R);
-    // print 4x4 matrix as rows
+    if (argc > 1) {
+        length = std::atof(argv[1]);
+    }
+    if (argc > 2) {
+        k1 = std::atof(argv[2]);
+    }
+    if (argc > 3) {
+        tilt = std::atof(argv[3]);
+    }
     std::cout.setf(std::ios::scientific);
-    for (int i=0;i<4;++i) {
-        for (int j=0;j<4;++j) {
-            std::cout << t(i,j);
-            if (j<3) std::cout << ' ';
-        }
-        std::cout << '\n';
-    }
+    const egret::Quadrupole quad("Q0", length, k1, 0.0, 0.0, 0.0, tilt);
+    print_transverse_block(quad.transfer_matrix(std::nullopt));
     // test polymorphism
-    std::unique_ptr<egret::Element> elem = std::make_unique<egret::Quadrupole>("Q1",length, k1);
-    Eigen::Matrix4d t2 = elem->transfer_matrix();
+    std::unique_ptr<egret::Element> elem = std::make_unique<egret::Quadrupole>("Q1", length, k1);
     std::cout << "Transfer matrix from polymorphic call:\n";
-    for (int i=0;i<4;++i) {
-        for (int j=0;j<4;++j) {
-            std::cout << t2(i,j);
-            if (j<3) std::cout << ' ';
-        }
-        std::cout << '\n';
-    }
-    std::unique_ptr<egret::Element> elem2 = std::make_unique<egret::Drift>("D1",length);
-    Eigen::Matrix4d t3 = elem2->transfer_matrix();
+    print_transverse_block(elem->transfer_matrix());
+    std::unique_ptr<egret::Element> elem2 = std::make_unique<egret::Drift>("D1", length);
     std::cout << "Drift transfer matrix from polymorphic call:\n";
-    for (int i=0;i<4;++i) {
-        for (int j=0;j<4;++j) {
-            std::cout << t3(i,j);
-            if (j<3) std::cout << ' ';
-        }
-        std::cout << '\n';
-    }
+    print_transverse_block(elem2->transfer_matrix());
     return 0;
 }

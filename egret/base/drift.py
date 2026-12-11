@@ -32,7 +32,7 @@ class Drift(Element):
 
     @classmethod
     @abstractmethod
-    def transfer_matrix_from_length(cls, length: float) -> npt.NDArray[np.floating]:
+    def transfer_matrix_from_length(cls, length: float, vec0: npt.NDArray[np.floating] | None = None) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix of the drift space.
 
@@ -40,13 +40,14 @@ class Drift(Element):
             length float: Length of the drift space [m].
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
         pass
 
     @classmethod
     @abstractmethod
-    def transfer_matrix_array_from_length(cls, length: float, ds: float = 0.1, endpoint: bool = False) \
+    def transfer_matrix_array_from_length(cls, length: float, ds: float = 0.1, endpoint: bool = False,
+                                          vec0: npt.NDArray[np.floating] | None = None) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the drift space.
@@ -57,7 +58,7 @@ class Drift(Element):
             endpoint bool: If True, include the endpoint.
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         pass

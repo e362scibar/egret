@@ -285,11 +285,10 @@ void egret::EnvelopeArray::calc_eigenmode(const std::optional<std::vector<Eigen:
         const auto T_s = Envelope::adjoint(T); // adjoint of T (Matrix2d)
         const double tau = std::sqrt(1.0 - T.determinant());
         const double chi = 1.0 / (2.0 * tau * tau - 1.0);
-        const double sqrtchi = std::sqrt(chi);
         const auto Sxx = cov.block<2, 2>(0, 0); // Matrix2d
         const auto Syy = cov.block<2, 2>(2, 2); // Matrix2d
-        const auto U = sqrtchi * (tau * tau * Sxx - T_s * Syy * T_s.transpose()); // Matrix2d
-        const auto V = sqrtchi * (tau * tau * Syy - T * Sxx * T.transpose()); // Matrix2d
+        const auto U = chi * (tau * tau * Sxx - T_s * Syy * T_s.transpose()); // Matrix2d
+        const auto V = chi * (tau * tau * Syy - T * Sxx * T.transpose()); // Matrix2d
         tau_array_(i) = tau;
         U_array_.push_back(U);
         V_array_.push_back(V);

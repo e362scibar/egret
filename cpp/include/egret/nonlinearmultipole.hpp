@@ -126,97 +126,108 @@ public:
     }
 
     // Calculate dipole and quadrupole field strengths at given coordinate.
-    // (x'+jy' = - k0 L - k1 L x + j k1 L y)
+    // (dpx + j dpy = - k0 - k1 (x - j y) per unit length; no delta dependence)
     virtual std::tuple<std::complex<double>, std::complex<double>>
     get_k(const Coordinate &cood) const {
         (void)cood; // suppress unused parameter warning
         throw std::runtime_error("get_k() not implemented for base NonlinearMultipole class");
     }
 
-    // Calculate coordinate, transfer matrix, and dispersion by midpoint method.
-    virtual std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-    transfer_by_midpoint_method(const Coordinate &cood0, double ds=0.1,
-        bool tmat_flag=true, bool disp_flag=false) const noexcept(false);
+    /// @brief Result of a single integration step: the 6x6 transfer matrix (if requested) and the final vector.
+    using StepResult = std::pair<std::optional<egret::Matrix6d>, egret::Vector6d>;
 
-    // Calculate coordinate, transfer matrix, and dispersion by RK4 method.
-    virtual std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-    transfer_by_rk4_method(const Coordinate &cood0, double ds=0.1,
-        bool tmat_flag=true, bool disp_flag=false) const noexcept(false);
+    /// @brief Single step by the midpoint method.
+    /// @param vec0 Initial canonical vector [x, px, y, py, z, delta].
+    /// @param ds Step size [m].
+    /// @param tmat_flag Compute the transfer matrix if true.
+    /// @return Transfer matrix (optional) and final canonical vector.
+    StepResult step_by_midpoint_method(const egret::Vector6d &vec0, double ds, bool tmat_flag = true) const;
 
-    // Calculate coordinate, transfer matrix, and dispersion by 1st-order symplectic method.
-    virtual std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-    transfer_by_symplectic1_method(const Coordinate &cood0, double ds=0.1,
-        bool tmat_flag=true, bool disp_flag=false) const noexcept(false);
+    /// @brief Single step by the 4th-order Runge-Kutta method.
+    /// @param vec0 Initial canonical vector.
+    /// @param ds Step size [m].
+    /// @param tmat_flag Compute the transfer matrix if true.
+    /// @return Transfer matrix (optional) and final canonical vector.
+    StepResult step_by_rk4_method(const egret::Vector6d &vec0, double ds, bool tmat_flag = true) const;
 
-    // Calculate coordinate, transfer matrix, and dispersion by 2nd-order symplectic method.
-    virtual std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-    transfer_by_symplectic2_method(const Coordinate &cood0, double ds=0.1,
-        bool tmat_flag=true, bool disp_flag=false) const noexcept(false);
+    /// @brief Single step by the 1st-order symplectic method (kick, then drift).
+    /// @param vec0 Initial canonical vector.
+    /// @param ds Step size [m].
+    /// @param tmat_flag Compute the transfer matrix if true.
+    /// @return Transfer matrix (optional) and final canonical vector.
+    StepResult step_by_symplectic1_method(const egret::Vector6d &vec0, double ds, bool tmat_flag = true) const;
 
-    // Calculate coordinate, transfer matrix, and dispersion by 4th-order symplectic method.
-    virtual std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-    transfer_by_symplectic4_method(const Coordinate &cood0, double ds=0.1,
-        bool tmat_flag=true, bool disp_flag=false) const noexcept(false);
+    /// @brief Single step by the 2nd-order symplectic method (drift, kick, drift).
+    /// @param vec0 Initial canonical vector.
+    /// @param ds Step size [m].
+    /// @param tmat_flag Compute the transfer matrix if true.
+    /// @return Transfer matrix (optional) and final canonical vector.
+    StepResult step_by_symplectic2_method(const egret::Vector6d &vec0, double ds, bool tmat_flag = true) const;
 
-    using TransferFuncPtr = std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-        (NonlinearMultipole::*)(const Coordinate &, double, bool, bool) const;
+    /// @brief Single step by the 4th-order symplectic method (Yoshida composition).
+    /// @param vec0 Initial canonical vector.
+    /// @param ds Step size [m].
+    /// @param tmat_flag Compute the transfer matrix if true.
+    /// @return Transfer matrix (optional) and final canonical vector.
+    StepResult step_by_symplectic4_method(const egret::Vector6d &vec0, double ds, bool tmat_flag = true) const;
 
-    /**
-     * @brief Get the transfer function pointer for the specified integration method.
-     * @param method Integration method
-     * @return TransferFuncPtr Pointer to the corresponding transfer function
-     */
-    TransferFuncPtr get_transfer_func_ptr(const IntegrationMethod method) const {
+    using StepFuncPtr = StepResult (NonlinearMultipole::*)(const egret::Vector6d &, double, bool) const;
+
+    /// @brief Get the single-step integration method.
+    /// @param method Integration method.
+    /// @return Pointer to the member function performing one step.
+    StepFuncPtr get_step_func_ptr(const IntegrationMethod method) const {
         switch (method) {
             case IntegrationMethod::MIDPOINT:
-                return &NonlinearMultipole::transfer_by_midpoint_method;
+                return &NonlinearMultipole::step_by_midpoint_method;
             case IntegrationMethod::RK4:
-                return &NonlinearMultipole::transfer_by_rk4_method;
+                return &NonlinearMultipole::step_by_rk4_method;
             case IntegrationMethod::SYMPLECTIC1:
-                return &NonlinearMultipole::transfer_by_symplectic1_method;
+                return &NonlinearMultipole::step_by_symplectic1_method;
             case IntegrationMethod::SYMPLECTIC2:
-                return &NonlinearMultipole::transfer_by_symplectic2_method;
+                return &NonlinearMultipole::step_by_symplectic2_method;
             case IntegrationMethod::SYMPLECTIC4:
-                return &NonlinearMultipole::transfer_by_symplectic4_method;
+                return &NonlinearMultipole::step_by_symplectic4_method;
             default:
                 throw std::runtime_error("Unknown integration method.");
         }
     }
 
-    // Calculate transfer matrix of the nonlinear multipole.
-    virtual Eigen::Matrix4d transfer_matrix(
+    /// @brief Transfer matrix (Jacobian of the integrated map) in the element frame.
+    /// @param cood0 Initial coordinate (zero if omitted).
+    /// @param ds Maximum step size [m].
+    /// @param method Integration method.
+    /// @return 6x6 transfer matrix.
+    egret::Matrix6d transfer_matrix(
         const std::optional<Coordinate> &cood0 = std::nullopt, double ds=0.1,
         const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Calculate transfer matrix array of the nonlinear multipole.
-    virtual std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>
+    /// @brief Transfer matrix array along the element in the element frame.
+    /// @param cood0 Initial coordinate (zero if omitted).
+    /// @param ds Maximum step size [m].
+    /// @param endpoint Include the endpoint if true.
+    /// @param method Integration method.
+    /// @return Transfer matrices and positions.
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
     transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt,
         double ds=0.1, bool endpoint = false,
         const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Calculate additive dispersion of the nonlinear multipole.
-    virtual Eigen::Vector4d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt,
-        double ds=0.1, const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
-
-    // Calculate additive dispersion array of the nonlinear multipole.
-    virtual std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd>
-    dispersion_array(const std::optional<Coordinate> &cood0 = std::nullopt,
-        double ds=0.1, bool endpoint = false,
+    /// @brief Canonical map in the element frame.
+    /// @param vec0 Initial canonical vector.
+    /// @param ds Maximum step size [m].
+    /// @param method Integration method.
+    /// @return Final canonical vector.
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds=0.1,
         const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Calculate coordinate, envelope, and dispersion after the nonlinear multipole.
-    virtual std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>
-    transfer(const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt, double ds=0.1,
-        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
-
-    // Calculate coordinate array, envelope array, and dispersion array along the nonlinear multipole.
-    virtual std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
-    transfer_array(const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, bool endpoint=false,
+    /// @brief Canonical map array along the element in the element frame.
+    /// @param vec0 Initial canonical vector.
+    /// @param ds Maximum step size [m].
+    /// @param endpoint Include the endpoint if true.
+    /// @param method Integration method.
+    /// @return Canonical vectors with shape (6, N).
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds=0.1, bool endpoint=true,
         const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     /**

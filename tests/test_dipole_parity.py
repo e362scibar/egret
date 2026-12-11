@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -43,8 +43,10 @@
 # - `egret.python.Dipole` (pure-Python reference)
 # - `egret.cpp.Dipole` (C++ backend wrapper)
 #
-# Results are also checked against the analytic sector-bend map, `rho = L / theta`,
-# and the momentum-dependent radius `rho (1 + delta)` with bending angle `theta / (1 + delta)`.
+# Coordinates, dispersions, and transfer matrices are canonical 6D objects `[x, px, y, py, z, delta]` (6x6 matrices).
+# The Hamiltonian is strict second order, so the optics does not depend on `delta` and equals the sector-bend map
+# with `rho = L / theta`; the only longitudinal coupling is `dz/ds = -h x` (`R56 = -(L - rho sin(theta))`).
+# The transverse 4x4 block of each matrix is checked against the analytic sector-bend map.
 # Edge angles and pole-face curvatures are not applied by either backend and are not tested here.
 
 # %%
@@ -77,17 +79,20 @@ ANGLE = 0.1
 K1_COMBINED = 0.3
 ATOL = 1.0e-12
 METHODS = ("midpoint", "rk4", "symplectic1", "symplectic2", "symplectic4")
-COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4])  # x, x', y, y'
-S0 = 0.25
 Z0 = -0.02
 DELTA0 = 3.0e-4
-DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4])  # eta_x, eta_x', eta_y, eta_y'
+COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, Z0, DELTA0])  # x, px, y, py, z, delta
+S0 = 0.25
+DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4, 0.0, 0.0])  # eta_x, eta_px, eta_y, eta_py, eta_z, eta_delta
+STATE_DIM = 6
+TRANSVERSE_DIM = 4
 
 
-def sector_matrix(length: float, angle: float, delta: float = 0.0) -> np.ndarray:
-    # Sector bend without quadrupole component: x-plane sector map, y-plane drift.
-    rho = (length / angle) * (1.0 + delta)
-    phi = angle / (1.0 + delta)
+def sector_matrix(length: float, angle: float) -> np.ndarray:
+    # Transverse 4x4 block of a sector bend without quadrupole component: x-plane sector map, y-plane drift.
+    # The strict second-order optics does not depend on delta.
+    rho = length / angle
+    phi = angle
     tmat = np.eye(4)
     tmat[0:2, 0:2] = np.array([[np.cos(phi), rho * np.sin(phi)], [-np.sin(phi) / rho, np.cos(phi)]])
     tmat[2, 3] = length
@@ -109,12 +114,25 @@ def sector_dispersion(length: float, angle: float) -> np.ndarray:
     return np.array([rho * (1.0 - np.cos(angle)), np.sin(angle), 0.0, 0.0])
 
 
+def sector_r56(length: float, angle: float) -> float:
+    # R56 of a sector bend with the z' = -h x convention.
+    rho = length / angle
+    return -(length - rho * np.sin(angle))
+
+
+def tr(tmat) -> np.ndarray:
+    # Transverse 4x4 block of a 6x6 transfer matrix.
+    return np.asarray(tmat)[..., :TRANSVERSE_DIM, :TRANSVERSE_DIM]
+
+
 def make_dipole(module, **kwargs):
     return module.Dipole("B", LENGTH, ANGLE, **kwargs)
 
 
 def make_coordinate(module, vector: np.ndarray = COORD_VECTOR, delta: float = DELTA0):
-    return module.Coordinate(vector.copy(), S0, Z0, delta)
+    vec = vector.copy()
+    vec[5] = delta
+    return module.Coordinate(vec, S0)
 
 
 def assert_close(left, right, atol: float = ATOL, err_msg: str = "") -> None:
@@ -168,22 +186,23 @@ print("Case 1 passed: constructor parity, attributes, rho, and copy")
 
 
 # %% [markdown]
-# ## Case 2: sector-bend transfer matrix parity and analytic form (k1 = 0), including momentum dependence
+# ## Case 2: sector-bend transfer matrix parity and analytic form (k1 = 0); the optics does not depend on delta
 
 # %%
 for delta in (0.0, 1.0e-3, -2.0e-3):
     coord = make_coordinate(pyegret, delta=delta)
     py_tmat = make_dipole(pyegret).transfer_matrix(coord)
     cpp_tmat = make_dipole(cppegret).transfer_matrix(make_coordinate(cppegret, delta=delta))
-    assert_close(py_tmat, sector_matrix(LENGTH, ANGLE, delta), err_msg=f"py analytic delta={delta}")
-    assert_close(cpp_tmat, sector_matrix(LENGTH, ANGLE, delta), err_msg=f"cpp analytic delta={delta}")
+    assert np.asarray(py_tmat).shape == np.asarray(cpp_tmat).shape == (STATE_DIM, STATE_DIM)
+    assert_close(tr(py_tmat), sector_matrix(LENGTH, ANGLE), err_msg=f"py analytic delta={delta}")
+    assert_close(tr(cpp_tmat), sector_matrix(LENGTH, ANGLE), err_msg=f"cpp analytic delta={delta}")
     assert_close(cpp_tmat, py_tmat, err_msg=f"parity delta={delta}")
 
 for module in (pyegret, cppegret):
     for method in METHODS:
         tmat = make_dipole(module).transfer_matrix(make_coordinate(module, delta=0.0), 0.1, method)
-        assert_close(tmat, sector_matrix(LENGTH, ANGLE), err_msg=f"{module.__name__} method={method}")
-print("Case 2 passed: sector-bend transfer matrix parity, analytic form, and momentum dependence")
+        assert_close(tr(tmat), sector_matrix(LENGTH, ANGLE), err_msg=f"{module.__name__} method={method}")
+print("Case 2 passed: sector-bend transfer matrix parity, analytic form, and delta independence")
 
 
 # %% [markdown]
@@ -197,7 +216,7 @@ assert_close(cpp_r12, py_r12, err_msg="R12 over k1 range")
 
 for module in (pyegret, cppegret):
     tiny = make_dipole(module, k1=1.0e-9).transfer_matrix()
-    assert_close(tiny, sector_matrix(LENGTH, ANGLE), atol=1.0e-7, err_msg=f"{module.__name__} k1 -> 0")
+    assert_close(tr(tiny), sector_matrix(LENGTH, ANGLE), atol=1.0e-7, err_msg=f"{module.__name__} k1 -> 0")
 
 plot_profile_parity(K1_VALUES, py_r12, cpp_r12, "Case 3 R12 parity over k1")
 print("Case 3 passed: combined-function parity and k1 -> 0 limit")
@@ -208,10 +227,13 @@ print("Case 3 passed: combined-function parity and k1 -> 0 limit")
 
 # %%
 expected_disp = sector_dispersion(LENGTH, ANGLE)
-py_disp = make_dipole(pyegret).dispersion(make_coordinate(pyegret, vector=np.zeros(4), delta=0.0))
-cpp_disp = make_dipole(cppegret).dispersion(make_coordinate(cppegret, vector=np.zeros(4), delta=0.0))
-assert_close(py_disp, expected_disp, err_msg="py dispersion analytic")
-assert_close(cpp_disp, expected_disp, err_msg="cpp dispersion analytic")
+py_disp = make_dipole(pyegret).dispersion(make_coordinate(pyegret, vector=np.zeros(STATE_DIM), delta=0.0))
+cpp_disp = make_dipole(cppegret).dispersion(make_coordinate(cppegret, vector=np.zeros(STATE_DIM), delta=0.0))
+expected_r56 = sector_r56(LENGTH, ANGLE)
+for label, disp in (("py", py_disp), ("cpp", cpp_disp)):
+    assert_close(disp[:TRANSVERSE_DIM], expected_disp, err_msg=f"{label} dispersion analytic")
+    assert_close(disp[4], expected_r56, err_msg=f"{label} eta_z = R56")
+    assert_close(disp[5], 0.0, err_msg=f"{label} eta_delta")
 assert_close(cpp_disp, py_disp, err_msg="parity dispersion")
 # The dispersion also depends on the coordinate vector; both backends must agree for a non-zero orbit.
 py_disp_v = make_dipole(pyegret).dispersion(make_coordinate(pyegret, delta=0.0))
@@ -224,15 +246,15 @@ print("Case 4 passed: dispersion parity and analytic sector-bend dispersion")
 # ## Case 5: coordinate transfer parity and offset behavior
 
 # %%
-expected_vector = sector_matrix(LENGTH, ANGLE) @ COORD_VECTOR
+expected_vector = sector_matrix(LENGTH, ANGLE) @ COORD_VECTOR[:TRANSVERSE_DIM]
 py_out, _, _ = make_dipole(pyegret).transfer(make_coordinate(pyegret, delta=0.0))
 cpp_out, _, _ = make_dipole(cppegret).transfer(make_coordinate(cppegret, delta=0.0))
-assert_close(py_out.vector, expected_vector, err_msg="py coordinate analytic")
-assert_close(cpp_out.vector, expected_vector, err_msg="cpp coordinate analytic")
+assert_close(py_out.vector[:TRANSVERSE_DIM], expected_vector, err_msg="py coordinate analytic")
+assert_close(cpp_out.vector[:TRANSVERSE_DIM], expected_vector, err_msg="cpp coordinate analytic")
 assert_close(cpp_out.vector, py_out.vector, err_msg="parity coordinate")
 assert_close(cpp_out.s, S0 + LENGTH)
 
-# Momentum offset: transfer includes the dispersion term disp * delta
+# Momentum offset: the map does not depend on delta, but the dipole bends the off-momentum particle (px kick h delta)
 py_off, _, _ = make_dipole(pyegret).transfer(make_coordinate(pyegret, delta=DELTA0))
 cpp_off, _, _ = make_dipole(cppegret).transfer(make_coordinate(cppegret, delta=DELTA0))
 assert_close(cpp_off.vector, py_off.vector, err_msg="parity with momentum offset")
@@ -241,6 +263,7 @@ assert_close(cpp_off.vector, py_off.vector, err_msg="parity with momentum offset
 py_shift, _, _ = make_dipole(pyegret, dx=1.0e-3, dy=-2.0e-3).transfer(make_coordinate(pyegret, delta=0.0))
 cpp_shift, _, _ = make_dipole(cppegret, dx=1.0e-3, dy=-2.0e-3).transfer(make_coordinate(cppegret, delta=0.0))
 assert_close(cpp_shift.vector, py_shift.vector, err_msg="parity with element offsets")
+assert_close(py_out.delta, 0.0, err_msg="delta passes through")
 print("Case 5 passed: coordinate transfer parity, momentum offset, and element offsets")
 
 
@@ -276,11 +299,11 @@ print("Case 6 passed: envelope and dispersion transfer parity")
 # %%
 py_arr, py_s = make_dipole(pyegret).transfer_matrix_array(ds=0.25, endpoint=True)
 cpp_arr, cpp_s = make_dipole(cppegret).transfer_matrix_array(ds=0.25, endpoint=True)
-assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), 4, 4)
+assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), STATE_DIM, STATE_DIM)
 assert_close(py_s, cpp_s, err_msg="array s")
 assert_close(py_arr, cpp_arr, err_msg="tmat array parity")
 for k, s_val in enumerate(py_s):
-    assert_close(np.asarray(py_arr)[k], partial_sector_matrix(s_val, LENGTH, ANGLE), err_msg=f"analytic at s={s_val}")
+    assert_close(tr(np.asarray(py_arr)[k]), partial_sector_matrix(s_val, LENGTH, ANGLE), err_msg=f"analytic at s={s_val}")
 
 py_carr, _, _ = make_dipole(pyegret).transfer_array(make_coordinate(pyegret, delta=0.0), ds=0.25, endpoint=True)
 cpp_carr, _, _ = make_dipole(cppegret).transfer_array(make_coordinate(cppegret, delta=0.0), ds=0.25, endpoint=True)
@@ -310,8 +333,8 @@ cpp_set.length = NEW_LENGTH
 
 assert_close(py_set.rho, NEW_LENGTH / ANGLE, err_msg="py rho after length setter")
 assert_close(cpp_set.rho, NEW_LENGTH / ANGLE, err_msg="cpp rho after length setter")
-assert_close(py_set.transfer_matrix(), sector_matrix(NEW_LENGTH, ANGLE), err_msg="py tmat after length setter")
-assert_close(cpp_set.transfer_matrix(), sector_matrix(NEW_LENGTH, ANGLE), err_msg="cpp tmat after length setter")
+assert_close(tr(py_set.transfer_matrix()), sector_matrix(NEW_LENGTH, ANGLE), err_msg="py tmat after length setter")
+assert_close(tr(cpp_set.transfer_matrix()), sector_matrix(NEW_LENGTH, ANGLE), err_msg="cpp tmat after length setter")
 print("Case 9 passed: length setter updates rho and the transfer matrix")
 
 
@@ -323,12 +346,12 @@ NEW_ANGLE = 0.05
 py_ang = make_dipole(pyegret)
 py_ang.angle = NEW_ANGLE
 assert_close(py_ang.rho, LENGTH / NEW_ANGLE, err_msg="py rho after angle setter")
-assert_close(py_ang.transfer_matrix(), sector_matrix(LENGTH, NEW_ANGLE), err_msg="py tmat after angle setter")
+assert_close(tr(py_ang.transfer_matrix()), sector_matrix(LENGTH, NEW_ANGLE), err_msg="py tmat after angle setter")
 
 cpp_ang = make_dipole(cppegret)
 cpp_ang.angle = NEW_ANGLE
 assert_close(cpp_ang.rho, LENGTH / NEW_ANGLE, err_msg="cpp rho after angle setter")
-assert_close(cpp_ang.transfer_matrix(), sector_matrix(LENGTH, NEW_ANGLE), err_msg="cpp tmat after angle setter")
+assert_close(tr(cpp_ang.transfer_matrix()), sector_matrix(LENGTH, NEW_ANGLE), err_msg="cpp tmat after angle setter")
 
 # Setting the angle to zero is rejected, as in the constructor
 assert_raises(lambda: setattr(make_dipole(pyegret), "angle", 0.0), ValueError)
@@ -340,7 +363,7 @@ print("Case 10 passed: angle setter updates rho and the transfer matrix; zero an
 # ## Case 11: trajectories and dispersion of a single bend (same checks as the quadrupole trajectory case)
 #
 # A particle starts at the orbit v0 with momentum delta, and a second particle starts at v0 + eta0 * delta.
-# Their trajectories differ by delta * eta(s), so (x - x_delta) / delta = -eta(s).
+# Their trajectories differ by delta * eta(s), so (x_delta - x) / delta = eta(s) (canonical dispersion, 6D).
 # For each parameter set, both backends are checked for:
 # (a) the end point of transfer_array equals transfer (coordinates and dispersion),
 # (b) the finite-difference dispersion matches the dispersion from transfer_array,
@@ -350,12 +373,12 @@ print("Case 10 passed: angle setter updates rho and the transfer matrix; zero an
 DELTA_FD = 1.0e-6
 FD_ATOL = 1.0e-8
 BEND_TRAJ_CASES = [
-    dict(name="sector bend, no quadrupole", length=1.0, angle=0.1, k1=0.0, init=[1.0e-3, 0.0, 1.0e-3, 0.0],
-         disp=[3.0e-3, 0.0, 3.0e-3, 0.0], dx=0.0, dy=0.0),
-    dict(name="combined function, k1=+0.5", length=0.5, angle=0.2, k1=0.5, init=[-2.0e-3, 5.0e-4, 1.0e-3, -2.0e-4],
-         disp=[2.0e-3, 1.0e-4, -1.0e-3, 2.0e-4], dx=0.0, dy=0.0),
+    dict(name="sector bend, no quadrupole", length=1.0, angle=0.1, k1=0.0, init=[1.0e-3, 0.0, 1.0e-3, 0.0, 0.0, 0.0],
+         disp=[3.0e-3, 0.0, 3.0e-3, 0.0, 0.0, 0.0], dx=0.0, dy=0.0),
+    dict(name="combined function, k1=+0.5", length=0.5, angle=0.2, k1=0.5, init=[-2.0e-3, 5.0e-4, 1.0e-3, -2.0e-4, 0.0, 0.0],
+         disp=[2.0e-3, 1.0e-4, -1.0e-3, 2.0e-4, 0.0, 0.0], dx=0.0, dy=0.0),
     dict(name="offset, combined function, k1=-0.3", length=1.2, angle=0.05, k1=-0.3,
-         init=[1.0e-3, 0.0, -1.0e-3, 1.0e-4], disp=[1.0e-3, -2.0e-4, 5.0e-4, 1.0e-4], dx=1.0e-3, dy=-2.0e-3),
+         init=[1.0e-3, 0.0, -1.0e-3, 1.0e-4, 0.0, 0.0], disp=[1.0e-3, -2.0e-4, 5.0e-4, 1.0e-4, 0.0, 0.0], dx=1.0e-3, dy=-2.0e-3),
 ]
 
 
@@ -364,15 +387,15 @@ def bend_trajectory_arrays(module, case: dict):
     init = np.array(case["init"])
     eta0 = np.array(case["disp"])
     disp0 = module.Dispersion(eta0.copy(), 0.0)
-    cood0 = module.Coordinate(init.copy(), 0.0, 0.0, 0.0)
+    cood0 = module.Coordinate(init.copy(), 0.0)
+    shift = eta0.copy()
+    shift[5] = 1.0
     cood_arr, _, disp_arr = bend.transfer_array(cood0, disp0=disp0, ds=0.05, endpoint=True)
     cood_end, _, disp_end = bend.transfer(cood0, disp0=disp0)
-    cood_plus, _, _ = bend.transfer_array(module.Coordinate(init + eta0 * DELTA_FD, 0.0, 0.0, DELTA_FD),
-                                          ds=0.05, endpoint=True)
-    cood_minus, _, _ = bend.transfer_array(module.Coordinate(init - eta0 * DELTA_FD, 0.0, 0.0, -DELTA_FD),
-                                           ds=0.05, endpoint=True)
-    # Central difference in delta: (x_minus - x_plus) / (2 delta) = -eta(s) with O(delta^2) truncation error
-    fd = (np.asarray(cood_minus.vector) - np.asarray(cood_plus.vector)) / (2.0 * DELTA_FD)
+    cood_plus, _, _ = bend.transfer_array(module.Coordinate(init + shift * DELTA_FD, 0.0), ds=0.05, endpoint=True)
+    cood_minus, _, _ = bend.transfer_array(module.Coordinate(init - shift * DELTA_FD, 0.0), ds=0.05, endpoint=True)
+    # Central difference in delta: (x_plus - x_minus) / (2 delta) = eta(s) with O(delta^2) truncation error
+    fd = (np.asarray(cood_plus.vector) - np.asarray(cood_minus.vector)) / (2.0 * DELTA_FD)
     return cood_arr, disp_arr, cood_end, disp_end, fd
 
 
@@ -383,12 +406,12 @@ def plot_bend_trajectory(case: dict, py_arr, cpp_arr, py_disp, py_fd: np.ndarray
     ax.plot(s, np.asarray(cpp_arr.x), "ro", markersize=3, label="x (cppegret)")
     ax.plot(s, np.asarray(py_arr.y), "b-", label="y (pyegret)")
     ax.plot(s, np.asarray(cpp_arr.y), "bo", markersize=3, label="y (cppegret)")
-    ax.plot(s, -np.asarray(py_disp.vector)[0], "g--", label="-etax (pyegret)")
-    ax.plot(s, -np.asarray(py_disp.vector)[2], "m--", label="-etay (pyegret)")
+    ax.plot(s, np.asarray(py_disp.vector)[0], "g--", label="etax (pyegret)")
+    ax.plot(s, np.asarray(py_disp.vector)[2], "m--", label="etay (pyegret)")
     ax.plot(s, py_fd[0], "c:", linewidth=3, label="x finite difference")
     ax.set_title(f"Case 11: {case['name']}")
     ax.set_xlabel("s [m]")
-    ax.set_ylabel("x, y [m], -eta [m]")
+    ax.set_ylabel("x, y [m], eta [m]")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
 
@@ -414,7 +437,7 @@ for case in BEND_TRAJ_CASES:
             except AssertionError as exc:
                 failures.append(f"{case['name']} [{label}] dispersion end point: {exc}")
             try:
-                assert_close(fd, -np.asarray(disp.vector), atol=FD_ATOL, err_msg=f"{label} finite-difference dispersion")
+                assert_close(fd[:5], np.asarray(disp.vector)[:5], atol=FD_ATOL, err_msg=f"{label} finite-difference dispersion")
             except AssertionError as exc:
                 failures.append(f"{case['name']} [{label}] finite-difference dispersion: {exc}")
         assert_close(np.asarray(cpp_arr.vector), np.asarray(py_arr.vector), atol=1.0e-12,
@@ -442,13 +465,13 @@ ALIGN_ANGLE = 0.25
 ALIGN_S0 = 0.35
 ALIGN_DS = 0.05
 ALIGN_OFFSET = dict(dx=1.5e-3, dy=-8.0e-4, ds=2.0e-3)
-ALIGN_VECTOR = np.array([1.0e-3, -2.0e-4, 3.0e-4, 4.0e-4])
-ALIGN_DISP = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4])
+ALIGN_VECTOR = np.array([1.0e-3, -2.0e-4, 3.0e-4, 4.0e-4, -0.1, 0.01])
+ALIGN_DISP = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4, 0.0, 0.0])
 
 
 def aligned_case(module):
     element = module.Dipole("D", ALIGN_LENGTH, ALIGN_ANGLE, **ALIGN_OFFSET)
-    cood0 = module.Coordinate(ALIGN_VECTOR.copy(), 0.2, -0.1, 0.01)
+    cood0 = module.Coordinate(ALIGN_VECTOR.copy(), 0.2)
     evlp0 = module.Envelope()
     disp0 = module.Dispersion(ALIGN_DISP.copy(), 0.2)
     return element, cood0, evlp0, disp0
@@ -498,15 +521,17 @@ ALIGN_COV[2:4, 2:4] = np.array([[3.0, 0.1], [0.1, 1.01 / 3.0]])
 
 
 def drift(length: float) -> np.ndarray:
-    tmat = np.eye(4)
+    # Transverse 4x4 drift; z and delta pass through a drift unchanged.
+    tmat = np.eye(TRANSVERSE_DIM)
     tmat[0, 1] = length
     tmat[2, 3] = length
     return tmat
 
 
 def expected_aligned(centred_matrix: np.ndarray, vector: np.ndarray, dx: float, dy: float, ds: float) -> np.ndarray:
+    # Transverse part of the aligned map; the centred matrix is the 4x4 sector-bend block.
     offset = np.array([dx, 0.0, dy, 0.0])
-    return drift(-ds) @ (centred_matrix @ (drift(ds) @ vector - offset) + offset)
+    return drift(-ds) @ (centred_matrix @ (drift(ds) @ vector[:TRANSVERSE_DIM] - offset) + offset)
 
 
 for dx, dy, ds in ALIGN_CASES:
@@ -515,13 +540,14 @@ for dx, dy, ds in ALIGN_CASES:
     tmat_expected = drift(-ds) @ centred @ drift(ds)
     for module in (pyegret, cppegret):
         bend = module.Dipole("B", LENGTH, ANGLE, dx=dx, dy=dy, ds=ds)
-        cood, evlp, _ = bend.transfer(module.Coordinate(COORD_VECTOR.copy(), S0, Z0, 0.0),
+        cood, evlp, _ = bend.transfer(module.Coordinate(COORD_VECTOR * np.array([1.0, 1.0, 1.0, 1.0, 1.0, 0.0]), S0),
                                       module.Envelope(cov=ALIGN_COV.copy(), s=S0), None, ALIGN_DS_TRANSFER)
-        assert_close(cood.vector, expected, err_msg=f"{module.__name__} dx={dx} dy={dy} ds={ds} coordinate")
+        assert_close(cood.vector[:TRANSVERSE_DIM], expected, err_msg=f"{module.__name__} dx={dx} dy={dy} ds={ds} coordinate")
+        assert_close(cood.delta, 0.0, err_msg=f"{module.__name__} delta passes through")
         assert_close(evlp.cov, tmat_expected @ ALIGN_COV @ tmat_expected.T, atol=1.0e-10,
                      err_msg=f"{module.__name__} ds={ds} envelope")
-        axis_out, _, _ = bend.transfer(module.Coordinate(np.zeros(4), S0, Z0, 0.0), None, None, ALIGN_DS_TRANSFER)
-        orbit_error = float(np.max(np.abs(axis_out.vector)))
+        axis_out, _, _ = bend.transfer(module.Coordinate(np.zeros(STATE_DIM), S0), None, None, ALIGN_DS_TRANSFER)
+        orbit_error = float(np.max(np.abs(axis_out.vector[:TRANSVERSE_DIM])))
         sigma_x2 = float((evlp.cov[0, 0]))
         sigma_x2_centred = float((tmat_expected @ ALIGN_COV @ tmat_expected.T)[0, 0])
         print(f"{module.__name__:14s} dx={dx:+.1e} dy={dy:+.1e} ds={ds:+.1e}: "

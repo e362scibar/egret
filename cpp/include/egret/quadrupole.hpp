@@ -27,6 +27,11 @@
 #pragma once
 
 #include "egret/element.hpp"
+#include "egret/linear_magnet_util.hpp"
+
+#include <array>
+#include <cmath>
+#include <utility>
 
 namespace egret {
     class Quadrupole;
@@ -46,53 +51,36 @@ protected:
     double kick_y_{0.0};
 
     /**
-     * @brief Steering kick angles at a relative momentum deviation. The kick scales as 1 / (1 + delta).
-     * @param delta Relative momentum deviation
-     * @return std::array<double, 2> Horizontal and vertical kick angles (rad)
+     * @brief Whether the quadrupole gradient is negligible, so that the steering kick is a distributed dipole kick.
+     * @return bool True if |k1| is below the threshold
      */
-    std::array<double, 2> kick_at(double delta) const;
+    bool is_zero_gradient() const noexcept { return std::abs(k1_) < IGNORE_K1_THRESHOLD; }
 
     /**
-     * @brief Transfer matrix of a section of the given length at a relative momentum deviation.
-     * @param length Length of the section (m)
-     * @param delta Relative momentum deviation
-     * @return Eigen::Matrix4d 4x4 transfer matrix
-     */
-    Eigen::Matrix4d matrix(double length, double delta) const noexcept(false);
-
-    /**
-     * @brief Derivative of the transfer matrix with respect to the relative momentum deviation.
-     * @param length Length of the section (m)
-     * @param delta Relative momentum deviation
-     * @return Eigen::Matrix4d dM / d(delta)
-     */
-    Eigen::Matrix4d matrix_derivative(double length, double delta) const noexcept(false);
-
-    /**
-     * @brief Transverse offset of the magnetic center that realizes the steering kick [m].
-     *        Evaluated once at the reference momentum (delta = 0); zero for a negligible gradient or no kick.
-     * @return std::array<double, 2> Horizontal and vertical offset (m)
+     * @brief Constant canonical force (fx, fy) in the frame rotated by the tilt that realizes the steering kick.
+     *
+     * The kick is produced by a transverse offset c of the magnetic center fixed at the reference momentum, so that
+     * a particle entering on axis at delta = 0 leaves with the angle change +kick: f = diag(k1, -k1) R c with
+     * c = -B^-1 kick, where B is the (px, py) x (x, y) block of the transfer matrix. For a negligible gradient
+     * the kick is the uniform force kick / L. A zero-length quadrupole has no kick.
+     * @return std::array<double, 2> Force (fx, fy) (1/m) in the rotated frame
      * @throws std::invalid_argument if the transfer block is singular and a kick is requested.
      */
-    std::array<double, 2> steering_offset() const noexcept(false);
+    std::array<double, 2> steering_force() const noexcept(false);
 
     /**
-     * @brief Distributed dipole kick accumulated over the first s meters, for a negligible gradient.
-     * @param s Longitudinal position inside the element (m)
-     * @param delta Relative momentum deviation
-     * @return Eigen::Vector4d Vector [x, x', y, y'] added to the drifted coordinate
+     * @brief Plane strengths of the quadrupole in the frame rotated by the tilt.
+     * @return std::pair<util::PlaneStrength, util::PlaneStrength> Horizontal and vertical strengths
      */
-    Eigen::Vector4d distributed_kick(double s, double delta) const;
+    std::pair<util::PlaneStrength, util::PlaneStrength> plane_strengths() const noexcept(false);
 
     /**
-     * @brief Additive dispersion of a section of the given length, including the momentum dependence of the
-     *        steering offset and of the kick.
-     * @param vector Vector relative to the element offset and steering offset
-     * @param length Length of the section (m)
-     * @param delta Relative momentum deviation
-     * @return Eigen::Vector4d Dispersion vector
+     * @brief Canonical vectors and Jacobians at the positions s.
+     * @param vec0 Initial canonical vector in the element frame
+     * @param s Positions from the entrance (m)
+     * @return util::LinearMagnetMap Vectors and Jacobians
      */
-    Eigen::Vector4d dispersion_at(const Eigen::Vector4d &vector, double length, double delta) const noexcept(false);
+    util::LinearMagnetMap magnet_map(const egret::Vector6d &vec0, const Eigen::ArrayXd &s) const noexcept(false);
 
 public:
     /**
@@ -178,57 +166,55 @@ public:
      */
     void set_steering(std::optional<double> kick_x, std::optional<double> kick_y) noexcept;
 
-    // Calculate transfer matrix for a quadrupole magnet
-    static Eigen::Matrix4d transfer_matrix(double length, double k1,
-        const std::optional<Eigen::Matrix4d> &rmat = std::nullopt) noexcept(false);
+    /**
+     * @brief Rotation matrix of the quadrupole acting on (x, y) and (px, py).
+     * @return egret::Matrix6d 6x6 rotation matrix
+     */
+    egret::Matrix6d rotation_matrix() const noexcept { return util::rotation6(tilt_); }
 
-    // Calculate rotation matrix of a transfer matrix for a given tilt angle
-    static Eigen::Matrix4d rotation_matrix(double tilt) noexcept(false);
-
-    // Calculate transfer matrix for this quadrupole element
-    Eigen::Matrix4d transfer_matrix(const std::optional<Coordinate> &cood0, double ds=0.1,
+    /**
+     * @brief Transfer matrix (Jacobian of the map at cood0) of the quadrupole.
+     * @param cood0 Initial coordinate in the element frame (zero coordinate if omitted)
+     * @param ds Maximum step size (not used)
+     * @param method Integration method (not used)
+     * @return egret::Matrix6d 6x6 transfer matrix
+     */
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds=0.1,
         IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Calculate transfer matrix array along this quadrupole element
-    std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>
+    /**
+     * @brief Transfer matrices along the quadrupole.
+     * @param cood0 Initial coordinate in the element frame (zero coordinate if omitted)
+     * @param ds Maximum step size (m)
+     * @param endpoint If true, include the endpoint
+     * @param method Integration method (not used)
+     * @return Matrices and the positions s (m)
+     */
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
     transfer_matrix_array(const std::optional<Coordinate> &cood0,
-        double ds=0.1,bool endpoint = false,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
-
-    static Eigen::Vector4d dispersion(const Eigen::Vector4d &cood0_vec,
-        double length, double k1, double tilt=0.0) noexcept(false);
-
-    // Calculate additive dispersion vector for given initial coordinate
-    Eigen::Vector4d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
-
-    // Calculate additive dispersion vector array for given initial coordinate
-    std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd>
-    dispersion_array(const std::optional<Coordinate> &cood0 = std::nullopt,
         double ds=0.1, bool endpoint = false,
         IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Transfer a single coordinate through the quadrupole (steering kick realized by the magnetic-center offset)
-    std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>
-    transfer(const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
-
-    // Transfer a coordinate array along the quadrupole
-    std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
-    transfer_array(const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, bool endpoint=false,
+    /**
+     * @brief Canonical map of the quadrupole.
+     * @param vec0 Initial canonical vector
+     * @param ds Maximum step size (not used)
+     * @param method Integration method (not used)
+     * @return egret::Vector6d Canonical vector at the end of the quadrupole
+     */
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds=0.1,
         IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
-    // Calculate transferred coordinates through a quadrupole magnet
-    static std::tuple<Eigen::Vector4d, std::optional<Eigen::Matrix4d>,
-        std::optional<Eigen::Vector4d>>
-    transfer(const Eigen::Vector4d &cood0_vec, double length, double k1,
-        double k0x=0.0, double k0y=0.0, double tilt=0.0,
-        bool tmat_flag=false, bool disp_flag=false) noexcept(false);
+    /**
+     * @brief Canonical map array along the quadrupole.
+     * @param vec0 Initial canonical vector
+     * @param ds Maximum step size (m)
+     * @param endpoint If true, include the endpoint
+     * @param method Integration method (not used)
+     * @return egret::Matrix6Xd Canonical vectors, shape (6, N)
+     */
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds=0.1, bool endpoint=true,
+        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     // Polymorphic clone
     std::shared_ptr<Element> clone() const override { return std::make_shared<Quadrupole>(*this); }

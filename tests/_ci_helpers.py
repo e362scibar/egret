@@ -37,12 +37,83 @@ def assert_close(actual, expected, atol: float = ATOL, err_msg: str = "") -> Non
     np.testing.assert_allclose(np.asarray(actual), np.asarray(expected), atol=atol, rtol=0.0, err_msg=err_msg)
 
 
-def drift_matrix(length: float) -> np.ndarray:
-    """Analytic transfer matrix of a drift of the given length."""
-    tmat = np.eye(4)
-    tmat[0, 1] = length
-    tmat[2, 3] = length
+STATE_DIM = 6
+SYMPLECTIC_J6 = np.zeros((STATE_DIM, STATE_DIM))
+for _k in (0, 2, 4):
+    SYMPLECTIC_J6[_k, _k + 1], SYMPLECTIC_J6[_k + 1, _k] = 1.0, -1.0
+
+
+def drift_map_reference(length: float, vector: np.ndarray) -> np.ndarray:
+    """Analytic drift map in canonical variables (strict second order, H = (px^2 + py^2) / 2)."""
+    x, px, y, py, z, delta = vector
+    return np.array([x + length * px, px, y + length * py, py, z, delta])
+
+
+def drift_matrix(length: float, vector: np.ndarray | None = None) -> np.ndarray:
+    """Analytic Jacobian of the drift map (the map is linear, so the vector is unused)."""
+    del vector
+    tmat = np.eye(STATE_DIM)
+    tmat[0, 1] = tmat[2, 3] = length
     return tmat
+
+
+def numerical_jacobian(map_function, vector: np.ndarray, step: float = 1.0e-7) -> np.ndarray:
+    """Central finite-difference Jacobian of a map between canonical vectors."""
+    jac = np.zeros((STATE_DIM, STATE_DIM))
+    for k in range(STATE_DIM):
+        shift = np.zeros(STATE_DIM)
+        shift[k] = step
+        jac[:, k] = (map_function(vector + shift) - map_function(vector - shift)) / (2.0 * step)
+    return jac
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Linear-magnet reference: direct integration of the strict second-order Hamiltonian, independent of the closed forms.
+# H = (px^2 + py^2) / 2 + (x, y) K (x, y)^T / 2 - f(delta) . (x, y), so dz/ds = -(df/d delta) . (x, y).
+# ---------------------------------------------------------------------------------------------------------------------
+
+ODE_RTOL = 1.0e-13
+ODE_ATOL = 1.0e-17
+
+
+def rotation_2d(tilt: float) -> np.ndarray:
+    """Rotation of (x, y) into the frame of a magnet tilted by the given angle."""
+    c, s = np.cos(tilt), np.sin(tilt)
+    return np.array([[c, s], [-s, c]])
+
+
+def linear_magnet_reference(vector: np.ndarray, positions, kmat: np.ndarray, force, force_d: np.ndarray) -> np.ndarray:
+    """Canonical vectors of a linear magnet at the positions, from direct ODE integration.
+
+    Args:
+        vector: Entrance canonical vector (x, px, y, py, z, delta).
+        positions: Positions from the entrance [m].
+        kmat: 2x2 focusing matrix K (lab frame).
+        force: Callable delta -> constant force f (2,).
+        force_d: df/d(delta) (2,).
+
+    Returns:
+        Array of shape (6, N).
+    """
+    from scipy.integrate import solve_ivp
+
+    ff = force(vector[5])
+
+    def rhs(_s, state):
+        pos = np.array([state[0], state[2]])
+        dmom = -kmat @ pos + ff
+        return [state[1], dmom[0], state[3], dmom[1], -force_d @ pos]
+
+    positions = np.atleast_1d(np.asarray(positions, dtype=float))
+    out = np.empty((STATE_DIM, len(positions)))
+    for i, s_end in enumerate(positions):
+        if s_end == 0.0:
+            out[:, i] = vector
+            continue
+        sol = solve_ivp(rhs, (0.0, s_end), vector[:5], method="DOP853", rtol=ODE_RTOL, atol=ODE_ATOL)
+        out[:5, i] = sol.y[:, -1]
+        out[5, i] = vector[5]
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -64,13 +135,13 @@ def aligned_reference(centred_map, vector: np.ndarray, dx: float, dy: float, ds:
 
     Args:
         centred_map: Callable mapping an entrance vector to the exit vector of the centred element.
-        vector: Entrance coordinate (x, x', y, y').
+        vector: Entrance canonical vector (x, px, y, py, z, delta).
         dx: Horizontal offset [m].
         dy: Vertical offset [m].
         ds: Longitudinal offset [m].
     """
-    offset = np.array([dx, 0.0, dy, 0.0])
-    return drift_matrix(-ds) @ (centred_map(drift_matrix(ds) @ vector - offset) + offset)
+    offset = np.array([dx, 0.0, dy, 0.0, 0.0, 0.0])
+    return drift_map_reference(-ds, centred_map(drift_map_reference(ds, vector) - offset) + offset)
 
 
 def aligned_matrix(tmat: np.ndarray, ds: float) -> np.ndarray:
@@ -90,24 +161,26 @@ TRAJ_KICK_ATOL_BY_ORDER = {1: 5.0e-5, 2: 1.0e-9, 4: 1.0e-9}
 TRAJ_KICK_ATOL_BY_METHOD = {"midpoint": 2.0e-7, "rk4": 2.0e-7}
 TRAJ_DELTA = 1.0e-4  # central finite difference in the momentum deviation
 TRAJ_DS = 0.05
-TRAJ_OFFSET = (0.002, 0.0, -0.001, 0.0)
-TRAJ_DISP0 = (0.001, 0.0, 0.001, 0.0)
-SYMPLECTIC_J = np.zeros((4, 4))
-SYMPLECTIC_J[0, 1], SYMPLECTIC_J[1, 0], SYMPLECTIC_J[2, 3], SYMPLECTIC_J[3, 2] = 1.0, -1.0, 1.0, -1.0
+TRAJ_OFFSET = (0.002, 0.0, -0.001, 0.0, 0.0, 0.0)
+TRAJ_DISP0 = (0.001, 0.0, 0.001, 0.0, 0.0, 0.0)
 
 
 def multipole_trajectory(module, elem, method: str):
-    """Transfer an offset particle with a dispersion through a multipole as an array; return the data for the checks."""
+    """Transfer an offset particle with a dispersion through a multipole as an array; return the data for the checks.
+
+    The multipole force does not depend on delta (strict second-order Hamiltonian), so the additive dispersion of the
+    element vanishes and the dispersion array equals the entrance dispersion transported by the transfer matrices.
+    """
     disp0 = module.Dispersion(np.array(TRAJ_DISP0))
     offset = np.array(TRAJ_OFFSET)
     disp = np.array(TRAJ_DISP0)
+    shift = disp.copy()
+    shift[5] = 1.0
     arr, _, disp_arr = elem.transfer_array(module.Coordinate(offset.copy()), ds=TRAJ_DS, disp0=disp0, method=method)
-    arr_plus, _, _ = elem.transfer_array(module.Coordinate(offset + disp * TRAJ_DELTA, 0.0, 0.0, TRAJ_DELTA),
-                                         ds=TRAJ_DS, method=method)
-    arr_minus, _, _ = elem.transfer_array(module.Coordinate(offset - disp * TRAJ_DELTA, 0.0, 0.0, -TRAJ_DELTA),
-                                          ds=TRAJ_DS, method=method)
+    arr_plus, _, _ = elem.transfer_array(module.Coordinate(offset + shift * TRAJ_DELTA), ds=TRAJ_DS, method=method)
+    arr_minus, _, _ = elem.transfer_array(module.Coordinate(offset - shift * TRAJ_DELTA), ds=TRAJ_DS, method=method)
     single, _, _ = elem.transfer(module.Coordinate(offset.copy()), disp0=disp0, ds=TRAJ_DS, method=method)
-    zero, _, _ = elem.transfer(module.Coordinate(np.zeros(4)), ds=TRAJ_DS, method=method)
+    zero, _, _ = elem.transfer(module.Coordinate(np.zeros(STATE_DIM)), ds=TRAJ_DS, method=method)
     return {
         "vector": np.asarray(arr.vector, dtype=float),
         "end": np.asarray(arr.vector, dtype=float)[:, -1],
@@ -121,4 +194,5 @@ def multipole_trajectory(module, elem, method: str):
 
 
 def multipole_symplectic_residual(tmat: np.ndarray) -> float:
-    return float(np.max(np.abs(tmat.T @ SYMPLECTIC_J @ tmat - SYMPLECTIC_J)))
+    """Largest deviation of M^T J M from J for a 6x6 transfer matrix."""
+    return float(np.max(np.abs(tmat.T @ SYMPLECTIC_J6 @ tmat - SYMPLECTIC_J6)))

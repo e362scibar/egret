@@ -26,163 +26,165 @@ import numpy.typing as npt
 
 class Coordinate(CoordinateABC):
     '''
-    Class for phase-space coordinates.
+    Phase-space coordinates.
     '''
 
-    def __init__(self, vector: npt.NDArray[np.floating] = np.zeros(4),
-                 s: float = 0.0, z: float = 0.0, delta: float = 0.0, **kwargs):
+    def __init__(self, vector: npt.NDArray[np.floating] | None = None, s: float = 0.0, **kwargs):
         '''
         Args:
-            vector npt.NDArray[np.floating]: Phase-space vector [x, x', y, y'].
-            s float: Longitudinal position.
-            z float: Longitudinal displacement.
-            delta float: Relative energy deviation.
+            vector npt.NDArray[np.floating]: 6D vector [x, px, y, py, z, delta]. Zeros if omitted.
+            s float: Longitudinal position along the reference orbit [m].
         '''
         if 'instance' in kwargs:
             self.instance = kwargs['instance']
         else:
-            self.instance = CoordinateCPP(vector, s, z, delta)
+            if vector is None:
+                vector = np.zeros(6)
+            self.instance = CoordinateCPP(vector, s)
 
     @property
     def vector(self) -> npt.NDArray[np.floating]:
         '''
-        Phase-space vector [x, x', y, y'].
+        6D vector [x, px, y, py, z, delta].
         '''
         return self.instance.vector
 
     @property
-    def x(self) -> float:
-        '''
-        Horizontal position.
-        '''
-        return self.instance.x
-
-    @property
-    def xp(self) -> float:
-        '''
-        Horizontal angle.
-        '''
-        return self.instance.xp
-
-    @property
-    def y(self) -> float:
-        '''
-        Vertical position.
-        '''
-        return self.instance.y
-
-    @property
-    def yp(self) -> float:
-        '''
-        Vertical angle.
-        '''
-        return self.instance.yp
-
-    @property
     def s(self) -> float:
         '''
-        Longitudinal position.
+        Longitudinal position [m].
         '''
         return self.instance.s
 
     @property
+    def x(self) -> float:
+        '''
+        Horizontal position [m].
+        '''
+        return self.instance.x
+
+    @property
+    def px(self) -> float:
+        '''
+        Horizontal canonical momentum px/P0.
+        '''
+        return self.instance.px
+
+    @property
+    def y(self) -> float:
+        '''
+        Vertical position [m].
+        '''
+        return self.instance.y
+
+    @property
+    def py(self) -> float:
+        '''
+        Vertical canonical momentum py/P0.
+        '''
+        return self.instance.py
+
+    @property
     def z(self) -> float:
         '''
-        Longitudinal displacement.
+        Longitudinal displacement z = s - c t [m].
         '''
         return self.instance.z
 
     @property
     def delta(self) -> float:
         '''
-        Relative energy deviation.
+        Canonical energy deviation (E - E0)/(c P0).
         '''
         return self.instance.delta
 
-    @vector.setter
-    def vector(self, vector: npt.NDArray[np.floating]):
+    @property
+    def xp(self) -> float:
         '''
-        Set the phase-space vector.
+        Horizontal angle x' = px/(1+delta) [rad].
+        '''
+        return self.instance.xp
 
-        Args:
-            vector npt.NDArray[np.floating]: Phase-space vector. [x, x', y, y']
+    @property
+    def yp(self) -> float:
+        '''
+        Vertical angle y' = py/(1+delta) [rad].
+        '''
+        return self.instance.yp
+
+    @vector.setter
+    def vector(self, vector: npt.NDArray[np.floating]) -> None:
+        '''
+        Set the 6D vector [x, px, y, py, z, delta].
         '''
         self.instance.vector = vector
 
-    @x.setter
-    def x(self, x: float):
-        '''
-        Set the horizontal position.
-
-        Args:
-            x float: Horizontal position.
-        '''
-        self.instance.x = x
-
-    @xp.setter
-    def xp(self, xp: float):
-        '''
-        Set the horizontal angle.
-
-        Args:
-            xp float: Horizontal angle.
-        '''
-        self.instance.xp = xp
-
-    @y.setter
-    def y(self, y: float):
-        '''
-        Set the vertical position.
-
-        Args:
-            y float: Vertical position.
-        '''
-        self.instance.y = y
-
-    @yp.setter
-    def yp(self, yp: float):
-        '''
-        Set the vertical angle.
-
-        Args:
-            yp float: Vertical angle.
-        '''
-        self.instance.yp = yp
-
     @s.setter
-    def s(self, s: float):
+    def s(self, s: float) -> None:
         '''
-        Set the longitudinal position.
-
-        Args:
-            s float: Longitudinal position.
+        Set the longitudinal position [m].
         '''
         self.instance.s = s
 
-    @z.setter
-    def z(self, z: float):
+    @x.setter
+    def x(self, x: float) -> None:
         '''
-        Set the longitudinal displacement.
+        Set: Horizontal position [m].
+        '''
+        self.instance.x = x
 
-        Args:
-            z float: Longitudinal displacement.
+    @px.setter
+    def px(self, px: float) -> None:
+        '''
+        Set: Horizontal canonical momentum px/P0.
+        '''
+        self.instance.px = px
+
+    @y.setter
+    def y(self, y: float) -> None:
+        '''
+        Set: Vertical position [m].
+        '''
+        self.instance.y = y
+
+    @py.setter
+    def py(self, py: float) -> None:
+        '''
+        Set: Vertical canonical momentum py/P0.
+        '''
+        self.instance.py = py
+
+    @z.setter
+    def z(self, z: float) -> None:
+        '''
+        Set: Longitudinal displacement z = s - c t [m].
         '''
         self.instance.z = z
 
     @delta.setter
-    def delta(self, delta: float):
+    def delta(self, delta: float) -> None:
         '''
-        Set the relative energy deviation.
-
-        Args:
-            delta float: Relative energy deviation.
+        Set: Canonical energy deviation (E - E0)/(c P0).
         '''
         self.instance.delta = delta
+
+    @xp.setter
+    def xp(self, xp: float) -> None:
+        '''
+        Set: Horizontal angle x' = px/(1+delta) [rad].
+        '''
+        self.instance.xp = xp
+
+    @yp.setter
+    def yp(self, yp: float) -> None:
+        '''
+        Set: Vertical angle y' = py/(1+delta) [rad].
+        '''
+        self.instance.yp = yp
 
     def copy(self) -> Coordinate:
         '''
         Returns:
-            Coordinate: A copy of the coordinate object.
+            Coordinate: A copy of the object.
         '''
-        return Coordinate(self.instance.vector, self.instance.s,
-                          self.instance.z, self.instance.delta)
+        return Coordinate(self.instance.vector, self.instance.s)

@@ -23,131 +23,151 @@ from ..base.dispersion import Dispersion as DispersionABC
 import numpy as np
 import numpy.typing as npt
 
+STATE_DIM = 6
+
 class Dispersion(DispersionABC):
     '''
-    Energy dispersion class.
+    Energy dispersion.
     '''
 
-    def __init__(self, vector: npt.NDArray[np.floating] = np.zeros(4) , s: float = 0.):
+    def __init__(self, vector: npt.NDArray[np.floating] | None = None, s: float = 0.0):
         '''
         Args:
-            vector npt.NDArray[np.floating]: 4D dispersion vector [eta_x, eta'_x, eta_y, eta'_y].
+            vector npt.NDArray[np.floating]: 6D vector [x, px, y, py, z, delta]. Zeros if omitted.
             s float: Longitudinal position along the reference orbit [m].
+
+        Raises:
+            ValueError: If vector does not have 6 elements.
         '''
+        if vector is None:
+            vector = np.zeros(STATE_DIM)
+        vector = np.asarray(vector, dtype=float)
+        if vector.shape != (STATE_DIM,):
+            raise ValueError(f"vector must have shape ({STATE_DIM},); got {vector.shape}.")
         self._vector = vector.copy()
         self._s = s
 
     @property
     def vector(self) -> npt.NDArray[np.floating]:
         '''
-        Returns:
-            npt.NDArray[np.floating]: 4D dispersion vector [eta_x, eta'_x, eta_y, eta'_y].
+        6D vector [x, px, y, py, z, delta].
         '''
         return self._vector
 
     @property
     def s(self) -> float:
         '''
-        Returns:
-            float: Longitudinal position along the reference orbit [m].
+        Longitudinal position along the reference orbit [m].
         '''
         return self._s
 
     @property
     def x(self) -> float:
         '''
-        Returns:
-            float: Horizontal dispersion [m].
+        Horizontal dispersion [m].
         '''
         return self._vector[0]
 
     @property
-    def xp(self) -> float:
+    def px(self) -> float:
         '''
-        Returns:
-            float: Horizontal angle dispersion [rad].
+        Horizontal momentum dispersion d(px)/d(delta).
         '''
         return self._vector[1]
 
     @property
     def y(self) -> float:
         '''
-        Returns:
-            float: Vertical dispersion [m].
+        Vertical dispersion [m].
         '''
         return self._vector[2]
 
     @property
-    def yp(self) -> float:
+    def py(self) -> float:
         '''
-        Returns:
-            float: Vertical angle dispersion [rad].
+        Vertical momentum dispersion d(py)/d(delta).
         '''
         return self._vector[3]
+
+    @property
+    def z(self) -> float:
+        '''
+        Longitudinal dispersion d(z)/d(delta) [m].
+        '''
+        return self._vector[4]
+
+    @property
+    def delta(self) -> float:
+        '''
+        Energy deviation derivative d(delta)/d(delta).
+        '''
+        return self._vector[5]
 
     @vector.setter
     def vector(self, vector: npt.NDArray[np.floating]) -> None:
         '''
-        Set the 4D dispersion vector.
+        Set the 6D vector [x, px, y, py, z, delta].
 
-        Args:
-            vector npt.NDArray[np.floating]: 4D dispersion vector [eta_x, eta'_x, eta_y, eta'_y].
+        Raises:
+            ValueError: If vector does not have 6 elements.
         '''
+        vector = np.asarray(vector, dtype=float)
+        if vector.shape != (STATE_DIM,):
+            raise ValueError(f"vector must have shape ({STATE_DIM},); got {vector.shape}.")
         self._vector = vector.copy()
 
     @s.setter
     def s(self, s: float) -> None:
         '''
-        Set the longitudinal position along the reference orbit.
-
-        Args:
-            s float: Longitudinal position [m].
+        Set the longitudinal position [m].
         '''
         self._s = s
 
     @x.setter
     def x(self, x: float) -> None:
         '''
-        Set horizontal dispersion.
-
-        Args:
-            x float: Horizontal dispersion [m].
+        Set: Horizontal dispersion [m].
         '''
         self._vector[0] = x
 
-    @xp.setter
-    def xp(self, xp: float) -> None:
+    @px.setter
+    def px(self, px: float) -> None:
         '''
-        Set horizontal angle dispersion.
-
-        Args:
-            xp float: Horizontal angle dispersion [rad].
+        Set: Horizontal momentum dispersion d(px)/d(delta).
         '''
-        self._vector[1] = xp
+        self._vector[1] = px
 
     @y.setter
     def y(self, y: float) -> None:
         '''
-        Set vertical dispersion.
-
-        Args:
-            y float: Vertical dispersion [m].
+        Set: Vertical dispersion [m].
         '''
         self._vector[2] = y
 
-    @yp.setter
-    def yp(self, yp: float) -> None:
+    @py.setter
+    def py(self, py: float) -> None:
         '''
-        Set vertical angle dispersion.
+        Set: Vertical momentum dispersion d(py)/d(delta).
+        '''
+        self._vector[3] = py
 
-        Args:
-            yp float: Vertical angle dispersion [rad].
+    @z.setter
+    def z(self, z: float) -> None:
         '''
-        self._vector[3] = yp
+        Set: Longitudinal dispersion d(z)/d(delta) [m].
+        '''
+        self._vector[4] = z
+
+    @delta.setter
+    def delta(self, delta: float) -> None:
+        '''
+        Set: Energy deviation derivative d(delta)/d(delta).
+        '''
+        self._vector[5] = delta
 
     def copy(self) -> Dispersion:
         '''
         Returns:
-            Dispersion: A copy of the coordinate object.
+            Dispersion: A copy of the object.
         '''
         return Dispersion(self._vector, self._s)

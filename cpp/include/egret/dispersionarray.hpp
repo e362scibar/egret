@@ -1,6 +1,6 @@
 /**
  * @file dispersionarray.hpp
- * @brief Definition of the DispersionArray class representing an array of dispersion functions.
+ * @brief Class representing an array of dispersions in 6D phase space
  * @author Hirokazu Maesaka
  * @date 2025
  */
@@ -27,91 +27,71 @@
 #pragma once
 
 #include <Eigen/Dense>
-#include <vector>
-#include <algorithm>
+
 #include "egret/dispersion.hpp"
 #include "egret/basearray.hpp"
+#include "egret/state.hpp"
 
 namespace egret {
     class DispersionArray;
 }
 
+/**
+ * @brief Array of dispersions (6 x N matrix of canonical vectors).
+ */
 class egret::DispersionArray : public egret::BaseArray {
 protected:
-    // 4 x N matrix
-    Eigen::Matrix<double, 4, Eigen::Dynamic> vector_array_;
+    //! 6 x N matrix of vectors (x, px, y, py, z, delta)
+    egret::Matrix6Xd vector_array_;
 
 public:
-    // Constructor
-    DispersionArray(const Eigen::Matrix<double,4,Eigen::Dynamic>& vector_array,
-                    const Eigen::ArrayXd& s_array) noexcept(false);
     /**
-     * @brief Destroy the DispersionArray object.
+     * @brief Construct the array.
+     * @param vector_array 6 x N matrix of vectors
+     * @param s_array Longitudinal positions (N)
+     * @throws std::invalid_argument if sizes are inconsistent or s_array is not non-decreasing.
      */
+    DispersionArray(const egret::Matrix6Xd &vector_array, const Eigen::ArrayXd &s_array) noexcept(false);
     virtual ~DispersionArray() = default;
 
-    /**
-     * @brief Get the array of dispersion functions.
-     * @return Eigen::Matrix<double,4,Eigen::Dynamic> 4 x N matrix of dispersion functions
-     */
-    const Eigen::Matrix<double,4,Eigen::Dynamic>& vector_array() const { return vector_array_; }
-
-    /**
-     * @brief Get the array of x components of the dispersion functions.
-     * @return Eigen::ArrayXd Array of x components
-     */
+    /// @brief Get the number of elements.
+    size_t size() const { return vector_array_.cols(); }
+    /// @brief Get the 6 x N matrix of vectors.
+    const egret::Matrix6Xd& vector_array() const { return vector_array_; }
+    /// @brief Get the array of horizontal dispersion [m].
     Eigen::ArrayXd x_array() const { return vector_array_.row(0).array(); }
-    /**
-     * @brief Get the array of x' components of the dispersion functions.
-     * @return Eigen::ArrayXd Array of x' components
-     */
-    Eigen::ArrayXd xp_array() const { return vector_array_.row(1).array(); }
-    /**
-     * @brief Get the array of y components of the dispersion functions.
-     * @return Eigen::ArrayXd Array of y components
-     */
+    /// @brief Get the array of horizontal momentum dispersion.
+    Eigen::ArrayXd px_array() const { return vector_array_.row(1).array(); }
+    /// @brief Get the array of vertical dispersion [m].
     Eigen::ArrayXd y_array() const { return vector_array_.row(2).array(); }
-    /**
-     * @brief Get the array of y' components of the dispersion functions.
-     * @return Eigen::ArrayXd Array of y' components
-     */
-    Eigen::ArrayXd yp_array() const { return vector_array_.row(3).array(); }
+    /// @brief Get the array of vertical momentum dispersion.
+    Eigen::ArrayXd py_array() const { return vector_array_.row(3).array(); }
+    /// @brief Get the array of longitudinal dispersion [m].
+    Eigen::ArrayXd z_array() const { return vector_array_.row(4).array(); }
+    /// @brief Get the array of energy deviation derivative.
+    Eigen::ArrayXd delta_array() const { return vector_array_.row(5).array(); }
 
     /**
-     * @brief Set the array of dispersion functions.
-     * @param vec_array Array of dispersion functions as a 4 x N matrix; must have one column per element of s_array.
+     * @brief Set the 6 x N matrix of vectors.
      * @throws std::invalid_argument if the number of columns does not match s_array.
      */
-    void vector_array(const Eigen::Matrix<double,4,Eigen::Dynamic>& vec_array) noexcept(false);
+    void vector_array(const egret::Matrix6Xd &vector_array) noexcept(false);
+    /// @brief Set the array of horizontal dispersion [m]. @throws std::invalid_argument if the length does not match s_array.
+    void x_array(const Eigen::ArrayXd &x_array) noexcept(false);
+    /// @brief Set the array of horizontal momentum dispersion. @throws std::invalid_argument if the length does not match s_array.
+    void px_array(const Eigen::ArrayXd &px_array) noexcept(false);
+    /// @brief Set the array of vertical dispersion [m]. @throws std::invalid_argument if the length does not match s_array.
+    void y_array(const Eigen::ArrayXd &y_array) noexcept(false);
+    /// @brief Set the array of vertical momentum dispersion. @throws std::invalid_argument if the length does not match s_array.
+    void py_array(const Eigen::ArrayXd &py_array) noexcept(false);
+    /// @brief Set the array of longitudinal dispersion [m]. @throws std::invalid_argument if the length does not match s_array.
+    void z_array(const Eigen::ArrayXd &z_array) noexcept(false);
+    /// @brief Set the array of energy deviation derivative. @throws std::invalid_argument if the length does not match s_array.
+    void delta_array(const Eigen::ArrayXd &delta_array) noexcept(false);
 
-    /**
-     * @brief Set the array of x components of the dispersion functions.
-     * @param x_array Array of x components; must have one element per element of s_array.
-     * @throws std::invalid_argument if the length does not match s_array.
-     */
-    void x_array(const Eigen::ArrayXd& x_array) noexcept(false);
-    /**
-     * @brief Set the array of x' components of the dispersion functions.
-     * @param xp_array Array of x' components; must have one element per element of s_array.
-     * @throws std::invalid_argument if the length does not match s_array.
-     */
-    void xp_array(const Eigen::ArrayXd& xp_array) noexcept(false);
-    /**
-     * @brief Set the array of y components of the dispersion functions.
-     * @param y_array Array of y components; must have one element per element of s_array.
-     * @throws std::invalid_argument if the length does not match s_array.
-     */
-    void y_array(const Eigen::ArrayXd& y_array) noexcept(false);
-    /**
-     * @brief Set the array of y' components of the dispersion functions.
-     * @param yp_array Array of y' components; must have one element per element of s_array.
-     * @throws std::invalid_argument if the length does not match s_array.
-     */
-    void yp_array(const Eigen::ArrayXd& yp_array) noexcept(false);
-
-    // Efficient append (reserve + copy)
-    void append(const DispersionArray &other);
-
-    // Get Dispersion at given s by linear interpolation
-    Dispersion from_s(double s) const;
+    /// @brief Append another array to this one.
+    void append(const DispersionArray &other) noexcept(false);
+    /// @brief Get the Dispersion at s by linear interpolation.
+    /// @throws std::invalid_argument if fewer than two points or s is out of range.
+    Dispersion from_s(double s) const noexcept(false);
 };

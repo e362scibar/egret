@@ -249,9 +249,10 @@ class EnvelopeArray(EnvelopeArrayABC, BaseArray):
         T_ = np.array([[T[:,1,1], -T[:,0,1]], [-T[:,1,0], T[:,0,0]]]).transpose(2,0,1)
         self._tau = np.sqrt(1. - np.linalg.det(T))
         tau = self._tau[:, np.newaxis, np.newaxis]
-        sqrtchi = 1. / np.sqrt(2. * tau**2 - 1.)
-        self._U = sqrtchi * (tau**2 * Sxx - np.einsum('nij,njk,nlk->nil', T_, Syy, T_))
-        self._V = sqrtchi * (tau**2 * Syy - np.einsum('nij,njk,nlk->nil', T, Sxx, T))
+        # Sxx = tau^2 U + T_ V T_^T and Syy = tau^2 V + T U T^T with tau^2 + det T = 1 give the factor 1 / (2 tau^2 - 1)
+        chi = 1. / (2. * tau**2 - 1.)
+        self._U = chi * (tau**2 * Sxx - np.einsum('nij,njk,nlk->nil', T_, Syy, T_))
+        self._V = chi * (tau**2 * Syy - np.einsum('nij,njk,nlk->nil', T, Sxx, T))
         if self._psix is None:
             if len(self._s) < 2:
                 self._psix = np.zeros_like(self._s)

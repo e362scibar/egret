@@ -19,14 +19,31 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 from __future__ import annotations
-
 from abc import ABC, abstractmethod
+import numpy as np
+import numpy.typing as npt
 
 class Dispersion(ABC):
     '''
-    Base class for energy dispersion.
+    Base class of energy dispersion.
     '''
-    index = {'x': 0, 'xp': 1, 'y': 2, 'yp': 3}
+    index = {'x': 0, 'px': 1, 'y': 2, 'py': 3, 'z': 4, 'delta': 5}
+
+    @property
+    @abstractmethod
+    def vector(self) -> npt.NDArray[np.floating]:
+        '''
+        6D vector [x, px, y, py, z, delta].
+        '''
+        pass
+
+    @property
+    @abstractmethod
+    def s(self) -> float:
+        '''
+        Longitudinal position along the reference orbit [m].
+        '''
+        pass
 
     @property
     @abstractmethod
@@ -38,9 +55,9 @@ class Dispersion(ABC):
 
     @property
     @abstractmethod
-    def xp(self) -> float:
+    def px(self) -> float:
         '''
-        Horizontal angle dispersion [rad].
+        Horizontal momentum dispersion d(px)/d(delta).
         '''
         pass
 
@@ -54,61 +71,33 @@ class Dispersion(ABC):
 
     @property
     @abstractmethod
-    def yp(self) -> float:
+    def py(self) -> float:
         '''
-        Vertical angle dispersion [rad].
+        Vertical momentum dispersion d(py)/d(delta).
         '''
         pass
 
     @property
     @abstractmethod
-    def s(self) -> float:
+    def z(self) -> float:
         '''
-        Longitudinal position [m].
-        '''
-        pass
-
-    @x.setter
-    @abstractmethod
-    def x(self, x: float) -> None:
-        '''
-        Set horizontal dispersion.
-
-        Args:
-            x float: Horizontal dispersion [m].
+        Longitudinal dispersion d(z)/d(delta) [m].
         '''
         pass
 
-    @xp.setter
+    @property
     @abstractmethod
-    def xp(self, xp: float) -> None:
+    def delta(self) -> float:
         '''
-        Set horizontal angle dispersion.
-
-        Args:
-            xp float: Horizontal angle dispersion [rad].
+        Energy deviation derivative d(delta)/d(delta).
         '''
         pass
 
-    @y.setter
+    @vector.setter
     @abstractmethod
-    def y(self, y: float) -> None:
+    def vector(self, vector: npt.NDArray[np.floating]) -> None:
         '''
-        Set vertical dispersion.
-
-        Args:
-            y float: Vertical dispersion [m].
-        '''
-        pass
-
-    @yp.setter
-    @abstractmethod
-    def yp(self, yp: float) -> None:
-        '''
-        Set vertical angle dispersion.
-
-        Args:
-            yp float: Vertical angle dispersion [rad].
+        Set the 6D vector [x, px, y, py, z, delta].
         '''
         pass
 
@@ -116,10 +105,55 @@ class Dispersion(ABC):
     @abstractmethod
     def s(self, s: float) -> None:
         '''
-        Set longitudinal position.
+        Set the longitudinal position [m].
+        '''
+        pass
 
-        Args:
-            s float: Longitudinal position [m].
+    @x.setter
+    @abstractmethod
+    def x(self, x: float) -> None:
+        '''
+        Set: Horizontal dispersion [m].
+        '''
+        pass
+
+    @px.setter
+    @abstractmethod
+    def px(self, px: float) -> None:
+        '''
+        Set: Horizontal momentum dispersion d(px)/d(delta).
+        '''
+        pass
+
+    @y.setter
+    @abstractmethod
+    def y(self, y: float) -> None:
+        '''
+        Set: Vertical dispersion [m].
+        '''
+        pass
+
+    @py.setter
+    @abstractmethod
+    def py(self, py: float) -> None:
+        '''
+        Set: Vertical momentum dispersion d(py)/d(delta).
+        '''
+        pass
+
+    @z.setter
+    @abstractmethod
+    def z(self, z: float) -> None:
+        '''
+        Set: Longitudinal dispersion d(z)/d(delta) [m].
+        '''
+        pass
+
+    @delta.setter
+    @abstractmethod
+    def delta(self, delta: float) -> None:
+        '''
+        Set: Energy deviation derivative d(delta)/d(delta).
         '''
         pass
 
@@ -127,6 +161,6 @@ class Dispersion(ABC):
     def copy(self) -> Dispersion:
         '''
         Returns:
-            Dispersion: A copy of the coordinate object.
+            Dispersion: A copy of the object.
         '''
         pass

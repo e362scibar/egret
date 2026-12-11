@@ -101,3 +101,67 @@ def test_backends_agree_on_transfer_and_t_matrix():
     cpp.transfer(tmat, 1.5)
     assert_close(cpp.cov, py.cov, atol=1.0e-9)
     assert_close(t_matrix(cpp), t_matrix(py), atol=1.0e-9)
+
+
+def coupled_matrix(angle: float, length: float, k: float) -> np.ndarray:
+    """Transverse matrix of a thin-ish skew-rotated quadrupole followed by a drift (a coupled symplectic 4x4)."""
+    rot = np.zeros((4, 4))
+    cos, sin = np.cos(angle), np.sin(angle)
+    rot[0, 0] = rot[1, 1] = rot[2, 2] = rot[3, 3] = cos
+    rot[0, 2] = rot[1, 3] = sin
+    rot[2, 0] = rot[3, 1] = -sin
+    quad = np.eye(4)
+    quad[1, 0], quad[3, 2] = -k * length, k * length
+    drift = np.eye(4)
+    drift[0, 1] = drift[2, 3] = length
+    return drift @ rot.T @ quad @ rot
+
+
+@pytest.mark.parametrize("angle", [0.3, 0.5, -0.4])
+def test_phase_advance_of_coupled_transfer_is_path_independent_and_backends_agree(angle):
+    """Regression: C++ Envelope::transfer used lazy Eigen expressions that read T and tau after they were updated."""
+    steps = [coupled_matrix(angle, 0.5, 1.2), coupled_matrix(-0.6 * angle, 0.4, -0.9), coupled_matrix(0.2, 0.7, 0.8)]
+    phases = {}
+    for name, module in (("py", pyegret), ("cpp", cppegret)):
+        stepwise = module.Envelope(cov=UNCOUPLED.copy())
+        for tmat in steps:
+            stepwise.transfer(tmat, 0.0)
+        whole = module.Envelope(cov=UNCOUPLED.copy())
+        whole.transfer(steps[2] @ steps[1] @ steps[0], 0.0)
+        assert_close([stepwise.psix, stepwise.psiy], [whole.psix, whole.psiy], atol=1.0e-9, err_msg=f"{name} path independence")
+        assert_close(stepwise.cov, whole.cov, atol=1.0e-9)
+        phases[name] = (stepwise.psix, stepwise.psiy, stepwise.bu, stepwise.au, stepwise.bv, stepwise.av)
+    assert_close(phases["cpp"], phases["py"], err_msg="backend parity of the coupled phase advance")
+
+
+def exact_coupled_covariance(t_mat: np.ndarray, u_mat: np.ndarray, v_mat: np.ndarray) -> np.ndarray:
+    """Covariance Sigma = R^-1 diag(U, V) R^-T of the eigenmode decomposition with the coupling matrix T."""
+    tau = np.sqrt(1.0 - np.linalg.det(t_mat))
+    t_adj = np.array([[t_mat[1, 1], -t_mat[0, 1]], [-t_mat[1, 0], t_mat[0, 0]]])
+    rmat_inv = np.eye(4) * tau
+    rmat_inv[0:2, 2:4] = t_adj
+    rmat_inv[2:4, 0:2] = -t_mat
+    block = np.zeros((4, 4))
+    block[0:2, 0:2], block[2:4, 2:4] = u_mat, v_mat
+    return rmat_inv @ block @ rmat_inv.T
+
+
+def test_eigenmode_from_covariance_and_t_recovers_the_modes(backend):
+    """Regression: the modes were scaled by sqrt(chi) instead of chi = 1 / (2 tau^2 - 1) (emittance not preserved)."""
+    u_mat = np.array([[3.0, -1.0], [-1.0, 0.5]])
+    v_mat = np.array([[2.0, 0.7], [0.7, 0.8]])
+    cov = exact_coupled_covariance(T_IN, u_mat, v_mat)
+    env = backend.Envelope(cov=cov, T=T_IN.copy())
+    assert_close([env.bu, env.au, env.bv, env.av], [u_mat[0, 0], -u_mat[0, 1], v_mat[0, 0], -v_mat[0, 1]], atol=1.0e-10)
+
+
+def test_copy_preserves_the_eigenmodes_after_a_coupled_transfer(backend):
+    tmat = coupled_matrix(0.4, 0.5, 1.2)
+    cov = np.diag([5.0, 0.2, 6.0, 2.0 / 3.0])  # emittances 1 and 2: the decomposition is unique
+    env = backend.Envelope(cov=cov)
+    env.transfer(tmat, 0.5)
+    copied = env.copy()
+    assert_close([copied.bu, copied.au, copied.bv, copied.av, copied.tau],
+                 [env.bu, env.au, env.bv, env.av, env.tau], atol=1.0e-10)
+    # det U and det V are the squared emittances (1 and 2) of the two modes: invariant under the symplectic transfer
+    assert_close([env.bu * env.gu - env.au**2, env.bv * env.gv - env.av**2], [1.0, 4.0], atol=1.0e-10)

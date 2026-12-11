@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -47,6 +47,10 @@
 # focusing centre quadrupole and two horizontally defocusing outer quadrupoles, with drift spaces. It is **not** an achromat (the periodic dispersion is nonzero),
 # so the checks are the transfer composition, the tune-trace relation, and the periodicity of the dispersion.
 # No SPring-8-II lattice is used.
+#
+# States are canonical 6D vectors `[x, px, y, py, z, delta]` and transfer matrices are 6x6. The optics is strict
+# second order (no chromaticity), so the transverse tunes follow from the transverse blocks of the one-turn matrix.
+# The periodic dispersion is transverse only: `eta_z` is not periodic (it accumulates `R56`) and is set to zero at the start.
 
 # %%
 from __future__ import annotations
@@ -82,7 +86,9 @@ L_DRIFT_OUTER = 0.4
 L_DRIFT_INNER = 0.3
 ENERGY = 1.0
 ATOL = 1.0e-12
-COORD = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4])
+STATE_DIM = 6
+TRANSVERSE_DIM = 4
+COORD = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, 0.0, 0.0])  # x, px, y, py, z, delta
 
 
 def cell_elements(module) -> list:
@@ -103,7 +109,7 @@ def cell_elements(module) -> list:
 
 
 def zero_coordinate(module):
-    return module.Coordinate(np.zeros(4), 0.0, 0.0, 0.0)
+    return module.Coordinate(np.zeros(STATE_DIM), 0.0)
 
 
 def tune_from_trace(tmat2x2: np.ndarray) -> float:
@@ -140,7 +146,7 @@ print("Case 1 passed: length, bending angle, and copy in both backends")
 
 # %%
 def product_of_elements(module) -> np.ndarray:
-    tmat = np.eye(4)
+    tmat = np.eye(STATE_DIM)
     for elem in cell_elements(module):
         tmat = elem.transfer_matrix(zero_coordinate(module), 0.05) @ tmat
     return tmat
@@ -175,10 +181,10 @@ print("Case 3 passed: nested sub-lattices give the same matrix as the flat latti
 # ## Case 4: the array transfer ends at the single-coordinate transfer
 
 # %%
-py_arr, _, _ = py_lat.transfer_array(pyegret.Coordinate(COORD.copy(), 0.0, 0.0, 0.0), ds=0.1, endpoint=True)
-cpp_arr, _, _ = cpp_lat.transfer_array(cppegret.Coordinate(COORD.copy(), 0.0, 0.0, 0.0), ds=0.1, endpoint=True)
-py_single, _, _ = py_lat.transfer(pyegret.Coordinate(COORD.copy(), 0.0, 0.0, 0.0))
-cpp_single, _, _ = cpp_lat.transfer(cppegret.Coordinate(COORD.copy(), 0.0, 0.0, 0.0))
+py_arr, _, _ = py_lat.transfer_array(pyegret.Coordinate(COORD.copy(), 0.0), ds=0.1, endpoint=True)
+cpp_arr, _, _ = cpp_lat.transfer_array(cppegret.Coordinate(COORD.copy(), 0.0), ds=0.1, endpoint=True)
+py_single, _, _ = py_lat.transfer(pyegret.Coordinate(COORD.copy(), 0.0))
+cpp_single, _, _ = cpp_lat.transfer(cppegret.Coordinate(COORD.copy(), 0.0))
 assert_close(np.asarray(py_arr.vector)[:, -1], py_single.vector, err_msg="py array end equals transfer")
 assert_close(np.asarray(cpp_arr.vector)[:, -1], cpp_single.vector, err_msg="cpp array end equals transfer")
 assert_close(cpp_arr.vector, py_arr.vector, err_msg="parity array")
@@ -212,16 +218,22 @@ print("Case 5 passed: ring tunes equal the traces of the one-turn matrix in both
 
 
 # %% [markdown]
-# ## Case 6: the periodic dispersion reproduces itself after one turn; the closed orbit is zero
+# ## Case 6: the periodic transverse dispersion reproduces itself after one turn; the closed orbit is zero
+#
+# `eta_z` is not periodic: after one turn it is nonzero (the bends make `dz/ds = -h x`), and `eta_delta` stays zero.
 
 # %%
 for label, ring, module, lat in (("py", py_ring, pyegret, py_lat), ("cpp", cpp_ring, cppegret, cpp_lat)):
     disp0 = module.Dispersion(np.asarray(ring.disp0.vector, dtype=float).copy(), 0.0)
-    out = lat.transfer(module.Coordinate(np.zeros(4), 0.0, 0.0, 0.0), None, disp0, 0.05)[2]
-    assert_close(out.vector, disp0.vector, atol=1.0e-12, err_msg=f"{label} dispersion periodicity")
-    assert_close(np.asarray(ring.cood0.vector), np.zeros(4), atol=1.0e-12, err_msg=f"{label} closed orbit")
+    out = lat.transfer(module.Coordinate(np.zeros(STATE_DIM), 0.0), None, disp0, 0.05)[2]
+    assert_close(disp0.vector[4:], np.zeros(2), err_msg=f"{label} eta_z and eta_delta are zero at the start")
+    assert_close(np.asarray(out.vector)[:TRANSVERSE_DIM], disp0.vector[:TRANSVERSE_DIM], atol=1.0e-12,
+                 err_msg=f"{label} dispersion periodicity")
+    assert_close(out.vector[5], 0.0, err_msg=f"{label} eta_delta stays zero")
+    display({f"case6_{label}_eta_z_after_one_turn": float(out.vector[4])})
+    assert_close(np.asarray(ring.cood0.vector), np.zeros(STATE_DIM), atol=1.0e-12, err_msg=f"{label} closed orbit")
 assert_close(cpp_ring.disp0.vector, py_ring.disp0.vector, atol=1.0e-9, err_msg="parity periodic dispersion")
-print("Case 6 passed: periodic dispersion is reproduced after one turn; closed orbit is zero; backends agree")
+print("Case 6 passed: periodic transverse dispersion is reproduced after one turn; closed orbit is zero; backends agree")
 
 
 # %% [markdown]
@@ -234,7 +246,7 @@ print("Case 6 passed: periodic dispersion is reproduced after one turn; closed o
 def optics_along_cell(module, ring):
     lattice = module.Lattice("cell", cell_elements(module))
     disp0 = module.Dispersion(np.asarray(ring.disp0.vector, dtype=float).copy(), 0.0)
-    _, evlp, disp = lattice.transfer_array(module.Coordinate(np.zeros(4), 0.0, 0.0, 0.0),
+    _, evlp, disp = lattice.transfer_array(module.Coordinate(np.zeros(STATE_DIM), 0.0),
                                            ring.evlp0, disp0, 0.05, True)
     return {
         "s": np.asarray(evlp.s, dtype=float),

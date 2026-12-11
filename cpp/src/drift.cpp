@@ -25,25 +25,41 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "egret/drift.hpp"
+#include "egret/drift_util.hpp"
 #include <ranges>
 
-Eigen::Matrix4d egret::Drift::transfer_matrix(const double length) noexcept(false) {
-    Eigen::Matrix4d M = Eigen::Matrix4d::Identity();
-    M(0,1) = length;
-    M(2,3) = length;
-    return M;
+namespace eu = egret::util;
+
+egret::Matrix6d egret::Drift::transfer_matrix(const double length, const egret::Vector6d &vec0) noexcept(false) {
+    return eu::drift_matrix(vec0, length);
 }
 
-std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>
-egret::Drift::transfer_matrix_array(const double length, const double ds, const bool endpoint) noexcept(false) {
+std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+egret::Drift::transfer_matrix_array(const double length, const double ds, const bool endpoint,
+    const egret::Vector6d &vec0) noexcept(false) {
     const auto s_ary = s_array(length, ds, endpoint);
-    const size_t n = s_ary.size();
-    std::vector<Eigen::Matrix4d> M_array(n, Eigen::Matrix4d::Identity());
-    for (const size_t i : std::views::iota(0u, n)) {
-        auto &M = M_array[i]; // Matrix4d
-        const auto s = s_ary[i]; // double
-        M(0,1) = s;
-        M(2,3) = s;
+    std::vector<egret::Matrix6d> M_array;
+    M_array.reserve(s_ary.size());
+    for (const double s : s_ary) {
+        M_array.push_back(eu::drift_matrix(vec0, s));
     }
     return std::make_tuple(M_array, s_ary);
+}
+
+egret::Vector6d egret::Drift::map_vector(const egret::Vector6d &vec0, const double ds,
+    const IntegrationMethod method) const noexcept(false) {
+    (void)ds;
+    (void)method;
+    return eu::drift_map(vec0, length_);
+}
+
+egret::Matrix6Xd egret::Drift::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
+    const IntegrationMethod method) const noexcept(false) {
+    (void)method;
+    const auto s_ary = s_array(length_, ds, endpoint);
+    egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
+    for (const size_t i : std::views::iota(0u, static_cast<size_t>(s_ary.size()))) {
+        out.col(static_cast<Eigen::Index>(i)) = eu::drift_map(vec0, s_ary[static_cast<Eigen::Index>(i)]);
+    }
+    return out;
 }

@@ -79,7 +79,7 @@ class Sextupole(SextupoleABC, NonlinearMultipole):
     def get_k(self, cood: Coordinate) -> Tuple[complex, complex]:
         '''
         Calculate dipole and quadrupole strengthis at given coordinate.
-        x' + j y' = - k0 L - K1 L (x - j y)
+        dpx + j dpy = - k0 - k1 (x - j y) per unit length
 
         Args:
             cood Coordinate: Particle coordinate.
@@ -87,8 +87,8 @@ class Sextupole(SextupoleABC, NonlinearMultipole):
         Returns:
             float:
         '''
-        k2 = self._k2 / (1. + cood.delta)
-        k0x, k0y = self.k0x / (1. + cood.delta), self.k0y / (1. + cood.delta)
+        k2 = self._k2
+        k0x, k0y = self.k0x, self.k0y
         x0, y0 = cood.x, cood.y
         # dipole strength
         k0 = k2 * (0.5 * (x0**2 - y0**2) - 1.j * x0 * y0) + k0x + 1.j * k0y

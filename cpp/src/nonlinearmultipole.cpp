@@ -25,498 +25,167 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "egret/nonlinearmultipole.hpp"
-#include "egret/drift_util.hpp"
-#include "egret/quadrupole.hpp"
-#include "egret/drift.hpp"
+
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <ranges>
 
-namespace eu = egret::util;
+#include "egret/linear_magnet_util.hpp"
 
-/**
- * @brief Compute coordinate, transfer matrix, and dispersion using the midpoint integration method.
- * @param cood0 Initial coordinate.
- * @param ds Step size for the integration.
- * @param tmat_flag Whether to compute the transfer matrix.
- * @param disp_flag Whether to compute the dispersion vector.
- * @return std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>> Tuple of the final coordinate, transfer matrix, and dispersion vector.
- */
-std::tuple<egret::Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-egret::NonlinearMultipole::transfer_by_midpoint_method(const Coordinate &cood0,
-    const double ds, const bool tmat_flag, const bool disp_flag) const noexcept(false) {
-    // dipole and quadrupole strengths at the entrance.
-    // (x'+jy' = - k0 L - k1 L x + j k1 L y)
-    const auto [k0_a, k1_a] = get_k(cood0); // tuple of std::complex<double>
-    // tilt angle of the quadrupole component at the entrance
-    const double tilt_a = 0.5 * std::arg(k1_a);
-    // Coordinates after the first half step
-    Eigen::Vector4d cood0a_vec = cood0.vector();
-    cood0a_vec(0) = 0.0;
-    cood0a_vec(2) = 0.0;
-    auto cood1a_vec = std::get<0>(Quadrupole::transfer(cood0a_vec, ds,
-        std::abs(k1_a), k0_a.real(), k0_a.imag(), tilt_a, false, false)); // Vector4d
-    cood1a_vec(0) += cood0.x();
-    cood1a_vec(2) += cood0.y();
-    const Coordinate cood1a(cood1a_vec, cood0.s() + ds, cood0.z(), cood0.delta());
-    // dipole and quadrupole strengths at the exit. (x'+jy' = - k0 L - k1 L x + j k1 L y)
-    const auto [k0_b, k1_b] = get_k(cood1a); // tuple of std::complex<double>
-    // average dipole and quadrupole strengths
-    const std::complex<double> k0_ab = 0.5 * (k0_a + k0_b);
-    const std::complex<double> k1_ab = 0.5 * (k1_a + k1_b);
-    // tilt angle of the quadrupole component
-    const double tilt_ab = 0.5 * std::arg(k1_ab);
-    // final coordinates after the second half step
-    const auto [cood1_vec, tmat, disp] = Quadrupole::transfer(cood0a_vec, ds,
-        std::abs(k1_ab), k0_ab.real(), k0_ab.imag(), tilt_ab, tmat_flag, disp_flag);
-    auto cood1_vec_mod = cood1_vec;
-    cood1_vec_mod(0) += cood0.x();
-    cood1_vec_mod(2) += cood0.y();
-    const Coordinate cood1(cood1_vec_mod, cood0.s() + ds, cood0.z(), cood0.delta());
-    return std::make_tuple(cood1, tmat, disp);
+namespace {
+
+    using Complex = std::complex<double>;
+    constexpr double HALF = 0.5;
+    constexpr double RK4_OUTER_WEIGHT = 1.0 / 6.0;
+    constexpr double RK4_INNER_WEIGHT = 2.0 / 6.0;
+    constexpr double YOSHIDA_EXPONENT = 1.0 / 3.0;
+    constexpr double TWO = 2.0;
+
+    /**
+     * @brief Exact map and Jacobian of a thick quadrupole with a constant dipole force, expanded about the particle.
+     *        The kick per length is dpx + j dpy = - k0 - k1 (x - j y) with x, y measured from the initial position.
+     * @param vec0 Initial canonical vector.
+     * @param length Step length [m].
+     * @param k0 Dipole strength [1/m].
+     * @param k1 Complex quadrupole strength [1/m^2].
+     * @return Final canonical vector and 6x6 Jacobian.
+     */
+    std::pair<egret::Vector6d, egret::Matrix6d> linear_step(const egret::Vector6d &vec0, const double length,
+        const Complex &k0, const Complex &k1) noexcept {
+        const double tilt = HALF * std::arg(k1);
+        const double kabs = std::abs(k1);
+        const Complex force = -k0 * std::exp(Complex(0.0, -tilt));
+        egret::Vector6d rel = vec0;
+        rel(egret::IDX_X) = 0.0;
+        rel(egret::IDX_Y) = 0.0;
+        egret::util::PlaneStrength strength_x;
+        strength_x.k = kabs;
+        strength_x.f = force.real();
+        egret::util::PlaneStrength strength_y;
+        strength_y.k = -kabs;
+        strength_y.f = force.imag();
+        const auto map = egret::util::linear_magnet_map(rel, Eigen::ArrayXd::Constant(1, length), strength_x, strength_y, tilt);
+        egret::Vector6d vec1 = map.vectors.col(0);
+        vec1(egret::IDX_X) += vec0(egret::IDX_X);
+        vec1(egret::IDX_Y) += vec0(egret::IDX_Y);
+        return {vec1, map.jacobians.front()};
+    }
+
+} // namespace
+
+egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_midpoint_method(const egret::Vector6d &vec0,
+    const double ds, const bool tmat_flag) const {
+    const auto [k0_a, k1_a] = get_k(Coordinate(vec0));
+    const auto vec1 = linear_step(vec0, ds, k0_a, k1_a).first;
+    const auto [k0_b, k1_b] = get_k(Coordinate(vec1));
+    const auto [vec2, tmat] = linear_step(vec0, ds, HALF * (k0_a + k0_b), HALF * (k1_a + k1_b));
+    return {tmat_flag ? std::optional<egret::Matrix6d>(tmat) : std::nullopt, vec2};
 }
 
-/**
- * @brief Compute coordinate, transfer matrix, and dispersion using the RK4 integration method.
- * @param cood0 Initial coordinate.
- * @param ds Step size for the integration.
- * @param tmat_flag Whether to compute the transfer matrix.
- * @param disp_flag Whether to compute the dispersion vector.
- * @return std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>> Tuple of the final coordinate, transfer matrix, and dispersion vector.
- */
-std::tuple<egret::Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-egret::NonlinearMultipole::transfer_by_rk4_method(const Coordinate &cood0,
-    const double ds, const bool tmat_flag, const bool disp_flag) const noexcept(false) {
-    // dipole and quadrupole strengths at the entrance.
-    // (x'+jy' = - k0 L - k1 L x + j k1 L y)
-    const auto [k0_a, k1_a] = get_k(cood0); // tuple of std::complex<double>
-    // tilt angle of the quadrupole component at the entrance
-    const double tilt_a = 0.5 * std::arg(k1_a);
-    // Coordinates after the first quarter step
-    Eigen::Vector4d cood0_vec = cood0.vector();
-    cood0_vec(0) = 0.0;
-    cood0_vec(2) = 0.0;
-    auto cood1_vec = std::get<0>(Quadrupole::transfer(cood0_vec, 0.5 * ds,
-        std::abs(k1_a), k0_a.real(), k0_a.imag(), tilt_a, false, false)); // Vector4d
-    cood1_vec(0) += cood0.x();
-    cood1_vec(2) += cood0.y();
-    const Coordinate cood1(cood1_vec, cood0.s() + 0.5 * ds, cood0.z(), cood0.delta());
-    // dipole and quadrupole strengths after the first quarter step.
-    const auto [k0_b, k1_b] = get_k(cood1); // tuple of std::complex<double>
-    // tilt angle of the quadrupole component after the first quarter step
-    const double tilt_b = 0.5 * std::arg(k1_b);
-    // Coordinates after the second quarter step
-    auto cood2_vec = std::get<0>(Quadrupole::transfer(cood0_vec, 0.5 * ds,
-        std::abs(k1_b), k0_b.real(), k0_b.imag(), tilt_b, false, false)); // Vector4d
-    cood2_vec(0) += cood0.x();
-    cood2_vec(2) += cood0.y();
-    const Coordinate cood2(cood2_vec, cood0.s() + 0.5 * ds, cood0.z(), cood0.delta());
-    // dipole and quadrupole strengths after the second quarter step.
-    const auto [k0_c, k1_c] = get_k(cood2); // tuple of std::complex<double>
-    // tilt angle of the quadrupole component after the second quarter step
-    const double tilt_c = 0.5 * std::arg(k1_c);
-    // Coordinates after the third quarter step
-    auto cood3_vec = std::get<0>(Quadrupole::transfer(cood0_vec, ds,
-        std::abs(k1_c), k0_c.real(), k0_c.imag(), tilt_c, false, false)); // Vector4d
-    cood3_vec(0) += cood0.x();
-    cood3_vec(2) += cood0.y();
-    const Coordinate cood3(cood3_vec, cood0.s() + ds, cood0.z(), cood0.delta());
-    // dipole and quadrupole strengths at the exit.
-    const auto [k0_d, k1_d] = get_k(cood3); // tuple of std::complex<double>
-    // average dipole and quadrupole strengths
-    const std::complex<double> k0 = (k0_a + 2.0 * k0_b + 2.0 * k0_c + k0_d) / 6.0;
-    const std::complex<double> k1 = (k1_a + 2.0 * k1_b + 2.0 * k1_c + k1_d) / 6.0;
-    // tilt angle of the quadrupole component
-    const double tilt = 0.5 * std::arg(k1);
-    // final coordinates after the fourth quarter step
-    const auto [cood4_vec, tmat, disp] = Quadrupole::transfer(cood0_vec, ds,
-        std::abs(k1), k0.real(), k0.imag(), tilt, tmat_flag, disp_flag);
-    auto cood4_vec_mod = cood4_vec;
-    cood4_vec_mod(0) += cood0.x();
-    cood4_vec_mod(2) += cood0.y();
-    const Coordinate cood4(cood4_vec_mod, cood0.s() + ds, cood0.z(), cood0.delta());
-    return std::make_tuple(cood4, tmat, disp);
+egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_rk4_method(const egret::Vector6d &vec0,
+    const double ds, const bool tmat_flag) const {
+    const auto [k0_a, k1_a] = get_k(Coordinate(vec0));
+    const auto vec1 = linear_step(vec0, HALF * ds, k0_a, k1_a).first;
+    const auto [k0_b, k1_b] = get_k(Coordinate(vec1));
+    const auto vec2 = linear_step(vec0, HALF * ds, k0_b, k1_b).first;
+    const auto [k0_c, k1_c] = get_k(Coordinate(vec2));
+    const auto vec3 = linear_step(vec0, ds, k0_c, k1_c).first;
+    const auto [k0_d, k1_d] = get_k(Coordinate(vec3));
+    const Complex k0 = RK4_OUTER_WEIGHT * (k0_a + k0_d) + RK4_INNER_WEIGHT * (k0_b + k0_c);
+    const Complex k1 = RK4_OUTER_WEIGHT * (k1_a + k1_d) + RK4_INNER_WEIGHT * (k1_b + k1_c);
+    const auto [vec4, tmat] = linear_step(vec0, ds, k0, k1);
+    return {tmat_flag ? std::optional<egret::Matrix6d>(tmat) : std::nullopt, vec4};
 }
 
-/**
- * @brief Compute coordinate, transfer matrix, and dispersion using the symplectic 1st order integration method.
- * @param cood0 Initial coordinate.
- * @param ds Step size for the integration.
- * @param tmat_flag Whether to compute the transfer matrix.
- * @param disp_flag Whether to compute the dispersion vector.
- * @return std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>> Tuple of the final coordinate, transfer matrix, and dispersion vector.
- */
-std::tuple<egret::Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-egret::NonlinearMultipole::transfer_by_symplectic1_method(const Coordinate &cood0,
-    const double ds, const bool tmat_flag, const bool disp_flag) const noexcept(false) {
-    // initial coordinates
-    const auto &x0 = cood0.x(); // double &
-    const auto &xp0 = cood0.xp(); // double &
-    const auto &y0 = cood0.y(); // double &
-    const auto &yp0 = cood0.yp(); // double &
-    // dipole and quadrupole strengths at the entrance.
-    // (x'+jy' = - k0 L - k1 L x + j k1 L y)
-    const auto [k0, k1] = get_k(cood0); // tuple of std::complex<double>
-    // update momenta
-    const auto dxp = -k0.real() * ds;
-    const auto dyp = -k0.imag() * ds;
-    const auto xp1 = xp0 + dxp;
-    const auto yp1 = yp0 + dyp;
-    // update positions
-    const auto x1 = x0 + xp1 * ds;
-    const auto y1 = y0 + yp1 * ds;
-    // final coordinates
-    const auto cood1_vec = Eigen::Vector4d(x1, xp1, y1, yp1);
-    const Coordinate cood1(cood1_vec, cood0.s() + ds, cood0.z(), cood0.delta());
-    // transfer matrix and dispersion
-    std::optional<Eigen::Matrix4d> tmat = std::nullopt;
-    std::optional<Eigen::Vector4d> disp = std::nullopt;
+egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplectic1_method(const egret::Vector6d &vec0,
+    const double ds, const bool tmat_flag) const {
+    const auto [k0, k1] = get_k(Coordinate(vec0));
+    egret::Vector6d vec1 = vec0;
+    vec1(egret::IDX_PX) -= k0.real() * ds;
+    vec1(egret::IDX_PY) -= k0.imag() * ds;
+    vec1(egret::IDX_X) += vec1(egret::IDX_PX) * ds;
+    vec1(egret::IDX_Y) += vec1(egret::IDX_PY) * ds;
+    std::optional<egret::Matrix6d> tmat = std::nullopt;
     if (tmat_flag) {
-        if (std::abs(k1.imag()) == 0.0) {
-            tmat = Quadrupole::transfer_matrix(ds, k1.real());
-        } else {
-            const auto rmat = Quadrupole::rotation_matrix(std::arg(k1) * 0.5);
-            tmat = Quadrupole::transfer_matrix(ds, std::abs(k1), rmat);
-        }
+        tmat = linear_step(vec0, ds, Complex(0.0, 0.0), k1).second;
     }
-    if (disp_flag) {
-        disp = Eigen::Vector4d(-dxp * ds, -dxp, -dyp * ds, -dyp);
-    }
-    return std::make_tuple(cood1, tmat, disp);
+    return {tmat, vec1};
 }
 
-/**
- * @brief Compute coordinate, transfer matrix, and dispersion using the symplectic 2nd order integration method.
- * @param cood0 Initial coordinate.
- * @param ds Step size for the integration.
- * @param tmat_flag Whether to compute the transfer matrix.
- * @param disp_flag Whether to compute the dispersion vector.
- * @return std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>> Tuple of the final coordinate, transfer matrix, and dispersion vector.
- */
-std::tuple<egret::Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-egret::NonlinearMultipole::transfer_by_symplectic2_method(const Coordinate &cood0,
-    const double ds, const bool tmat_flag, const bool disp_flag) const noexcept(false) {
-    // initial coordinates
-    const auto &x0 = cood0.x(); // double &
-    const auto &xp0 = cood0.xp(); // double &
-    const auto &y0 = cood0.y(); // double &
-    const auto &yp0 = cood0.yp(); // double &
-    // update displacements (first half step)
-    const auto ds_half = 0.5 * ds; // double
-    const auto x1 = x0 + xp0 * ds_half; // double
-    const auto y1 = y0 + yp0 * ds_half; // double
-    // dipole and quadrupole strengths at the half step.
-    // (x'+jy' = - k0 L - k1 L x + j k1 L y)
-    const auto cood1_vec = Eigen::Vector4d(x1, xp0, y1, yp0);
-    const Coordinate cood1(cood1_vec, cood0.s() + ds_half, cood0.z(), cood0.delta());
-    const auto [k0, k1] = get_k(cood1); // tuple of std::complex<double>
-    // update momenta
-    const auto dxp = -k0.real() * ds; // double
-    const auto dyp = -k0.imag() * ds; // double
-    const auto xp1 = xp0 + dxp; // double
-    const auto yp1 = yp0 + dyp; // double
-    // update displacements (second half step)
-    const auto x2 = x1 + xp1 * ds_half; // double
-    const auto y2 = y1 + yp1 * ds_half; // double
-    // final coordinates
-    const auto cood2_vec = Eigen::Vector4d(x2, xp1, y2, yp1);
-    const Coordinate cood2(cood2_vec, cood0.s() + ds, cood0.z(), cood0.delta());
-    // transfer matrix and dispersion
-    std::optional<Eigen::Matrix4d> tmat = std::nullopt;
-    std::optional<Eigen::Vector4d> disp = std::nullopt;
+egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplectic2_method(const egret::Vector6d &vec0,
+    const double ds, const bool tmat_flag) const {
+    const double ds_half = HALF * ds;
+    egret::Vector6d vec1 = vec0;
+    vec1(egret::IDX_X) += vec1(egret::IDX_PX) * ds_half;
+    vec1(egret::IDX_Y) += vec1(egret::IDX_PY) * ds_half;
+    const auto [k0, k1] = get_k(Coordinate(vec1));
+    vec1(egret::IDX_PX) -= k0.real() * ds;
+    vec1(egret::IDX_PY) -= k0.imag() * ds;
+    vec1(egret::IDX_X) += vec1(egret::IDX_PX) * ds_half;
+    vec1(egret::IDX_Y) += vec1(egret::IDX_PY) * ds_half;
+    std::optional<egret::Matrix6d> tmat = std::nullopt;
     if (tmat_flag) {
-        if (std::abs(k1.imag()) == 0.0) {
-            tmat = Quadrupole::transfer_matrix(ds, k1.real());
-        } else {
-            const auto rmat = Quadrupole::rotation_matrix(std::arg(k1) * 0.5);
-            tmat = Quadrupole::transfer_matrix(ds, std::abs(k1), rmat);
-        }
+        tmat = linear_step(vec0, ds, Complex(0.0, 0.0), k1).second;
     }
-    if (disp_flag) {
-        disp = Eigen::Vector4d(-dxp * ds_half, -dxp, -dyp * ds_half, -dyp);
-    }
-    return std::make_tuple(cood2, tmat, disp);
+    return {tmat, vec1};
 }
 
-/**
- * @brief Compute coordinate, transfer matrix, and dispersion using the symplectic 4th order integration method.
- * @param cood0 Initial coordinate.
- * @param ds Step size for the integration.
- * @param tmat_flag Whether to compute the transfer matrix.
- * @param disp_flag Whether to compute the dispersion vector.
- * @return std::tuple<Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>> Tuple of the final coordinate, transfer matrix, and dispersion vector.
- */
-std::tuple<egret::Coordinate, std::optional<Eigen::Matrix4d>, std::optional<Eigen::Vector4d>>
-egret::NonlinearMultipole::transfer_by_symplectic4_method(const Coordinate &cood0,
-    const double ds, const bool tmat_flag, const bool disp_flag) const noexcept(false) {
-    static const double a1 = 1.0 / (2.0 - std::cbrt(2.0));
-    static const double a0 = 1.0 - 2.0 * a1;
-    const auto ds0 = a0 * ds; // double
-    const auto ds1 = a1 * ds; // double
-    const auto [cood1, tmat1, disp1] = transfer_by_symplectic2_method(
-        cood0, ds1, tmat_flag, disp_flag);
-    const auto [cood2, tmat2, disp2] = transfer_by_symplectic2_method(
-        cood1, ds0, tmat_flag || disp_flag, disp_flag);
-    const auto [cood3, tmat3, disp3] = transfer_by_symplectic2_method(
-        cood2, ds1, tmat_flag || disp_flag, disp_flag);
-    // transfer matrix and dispersion
-    std::optional<Eigen::Matrix4d> tmat = std::nullopt;
-    std::optional<Eigen::Vector4d> disp = std::nullopt;
+egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplectic4_method(const egret::Vector6d &vec0,
+    const double ds, const bool tmat_flag) const {
+    const double ds_1 = ds / (TWO - std::pow(TWO, YOSHIDA_EXPONENT));
+    const double ds_0 = ds - TWO * ds_1;
+    const auto [tmat1, vec1] = step_by_symplectic2_method(vec0, ds_1, tmat_flag);
+    const auto [tmat2, vec2] = step_by_symplectic2_method(vec1, ds_0, tmat_flag);
+    const auto [tmat3, vec3] = step_by_symplectic2_method(vec2, ds_1, tmat_flag);
+    std::optional<egret::Matrix6d> tmat = std::nullopt;
     if (tmat_flag) {
         tmat = (*tmat3) * (*tmat2) * (*tmat1);
     }
-    if (disp_flag) {
-        disp = (*tmat2) * (*disp1) + (*disp2);
-        disp = (*tmat3) * (*disp) + (*disp3);
-    }
-    return std::make_tuple(cood3, tmat, disp);
+    return {tmat, vec3};
 }
 
-/**
- * @brief Compute the transfer matrix of the nonlinear multipole element.
- * @param cood0 Initial coordinate. (optional)
- * @param ds Step size for the transfer matrix calculation.
- * @param method Integration method to use.
- * @return Eigen::Matrix4d The transfer matrix.
- */
-Eigen::Matrix4d egret::NonlinearMultipole::transfer_matrix(
-    const std::optional<Coordinate> &cood0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
-    const size_t n_step = static_cast<size_t>(std::ceil(length_ / ds));
-    const double ds_step = length_ / n_step;
-    Coordinate cood = eu::drift_coordinate(cood0 ? *cood0 : Coordinate(), ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
-    Eigen::Matrix4d tmat = Eigen::Matrix4d::Identity();
-    auto transfer_by_integration = get_transfer_func_ptr(method);
-    for (const size_t i : std::views::iota(0u, n_step)) {
-        (void)i; // unused variable
-        const auto [cood_next, tmat_step, _] = (this->*transfer_by_integration)(cood, ds_step, true, false);
-        cood = cood_next;
-        tmat = *tmat_step * tmat;
-    }
-    return tmat;
-}
-
-/**
- * @brief Compute the transfer matrix array along the nonlinear multipole element.
- * @param cood0 Initial coordinate. (optional)
- * @param ds Step size for the transfer matrix calculation.
- * @param endpoint Whether to include the endpoint in the s array.
- * @param method Integration method to use.
- * @return std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd> Tuple of the array of transfer matrices and the corresponding s positions.
- */
-std::tuple<std::vector<Eigen::Matrix4d>, Eigen::ArrayXd>
-egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate> &cood0,
-    const double ds, const bool endpoint, const IntegrationMethod method) const noexcept(false) {
-    auto s_array = Element::s_array(ds, endpoint);
-    Coordinate cood = eu::drift_coordinate(cood0 ? *cood0 : Coordinate(), ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
-    std::vector<Eigen::Matrix4d> tmat_array;
-    Eigen::Matrix4d tmat = Eigen::Matrix4d::Identity();
-    tmat_array.push_back(tmat);
-    auto transfer_by_integration = get_transfer_func_ptr(method);
-    for (const size_t i : std::views::iota(0u, static_cast<size_t>(s_array.size() - 1))) {
-        const double ds_step = s_array[i + 1] - s_array[i];
-        const auto [cood_next, tmat_step, _] = (this->*transfer_by_integration)(cood, ds_step, true, false);
-        cood = cood_next;
-        tmat = *tmat_step * tmat;
-        tmat_array.push_back(tmat);
-    }
-    return std::make_tuple(tmat_array, s_array);
-}
-
-/**
- * @brief Calculate the additive dispersion vector of the nonlinear multipole element.
- * @param cood0 Initial coordinate. (optional)
- * @param ds Step size for the dispersion calculation.
- * @param method Integration method to use.
- * @return Eigen::Vector4d The additive dispersion vector.
- */
-Eigen::Vector4d egret::NonlinearMultipole::dispersion(
-    const std::optional<Coordinate> &cood0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
-    const size_t n_step = static_cast<size_t>(std::ceil(length_ / ds));
-    const double ds_step = length_ / n_step;
-    Coordinate cood = eu::drift_coordinate(cood0 ? *cood0 : Coordinate(), ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
-    Eigen::Vector4d dispout = Eigen::Vector4d::Zero();
-    auto transfer_by_integration = get_transfer_func_ptr(method);
-    for (const size_t i : std::views::iota(0u, n_step)) {
-        (void)i; // unused variable
-        const auto [cood_next, tmat_step, disp_step] = (this->*transfer_by_integration)(cood, ds_step, true, true);
-        cood = cood_next;
-        dispout = (*tmat_step) * dispout + *disp_step;
-    }
-    return dispout;
-}
-
-/**
- * @brief Calculate the additive dispersion array along the nonlinear multipole element.
- * @param cood0 Initial coordinate. (optional)
- * @param ds Step size for the dispersion calculation.
- * @param endpoint Whether to include the endpoint in the s array.
- * @param method Integration method to use.
- * @return std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd> Tuple of the dispersion array and the corresponding s positions.
- */
-std::tuple<Eigen::Matrix<double, 4, Eigen::Dynamic>, Eigen::ArrayXd>
-egret::NonlinearMultipole::dispersion_array(
-    const std::optional<Coordinate> &cood0, const double ds,
+std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
     const bool endpoint, const IntegrationMethod method) const noexcept(false) {
-    auto s_array = Element::s_array(ds, endpoint);
-    Coordinate cood = eu::drift_coordinate(cood0 ? *cood0 : Coordinate(), ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
-    Eigen::Matrix<double, 4, Eigen::Dynamic> disp_array(4, s_array.size());
-    disp_array.setZero();
-    Eigen::Vector4d dispout = Eigen::Vector4d::Zero();
-    auto transfer_by_integration = get_transfer_func_ptr(method);
-    for (const size_t i : std::views::iota(0u, static_cast<size_t>(s_array.size() - 1))) {
-        const double ds_step = s_array[i+1] - s_array[i];
-        const auto [cood_next, tmat_step, disp_step] = (this->*transfer_by_integration)(cood, ds_step, true, true);
-        cood = cood_next;
-        dispout = (*tmat_step) * dispout + *disp_step;
-        disp_array.col(i+1) = dispout;
+    const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
+    egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
+    egret::Matrix6d tmat = egret::Matrix6d::Identity();
+    std::vector<egret::Matrix6d> tmat_list;
+    tmat_list.reserve(static_cast<std::size_t>(s_ary.size()));
+    tmat_list.push_back(tmat);
+    const auto step_method = get_step_func_ptr(method);
+    for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
+        const auto [tmat_step, vec_next] = (this->*step_method)(vec, s_ary[i + 1] - s_ary[i], true);
+        vec = vec_next;
+        tmat = (*tmat_step) * tmat;
+        tmat_list.push_back(tmat);
     }
-    return std::make_tuple(disp_array, s_array);
+    return std::make_tuple(tmat_list, s_ary);
 }
 
-/**
- * @brief Transfer a particle through the nonlinear multipole element.
- * @param cood0 Initial coordinate.
- * @param evlp0 Initial envelope. (optional)
- * @param disp0 Initial dispersion. (optional)
- * @param ds Step size for the transfer calculation.
- * @param method Integration method to use.
- * @return std::tuple<egret::Coordinate, std::optional<egret::Envelope>, std::optional<egret::Dispersion>> Tuple of final coordinate, envelope, and dispersion.
- */
-std::tuple<egret::Coordinate, std::optional<egret::Envelope>, std::optional<egret::Dispersion>>
-egret::NonlinearMultipole::transfer(const Coordinate &cood0,
-    const std::optional<Envelope> &evlp0, const std::optional<Dispersion> &disp0,
-    const double ds, const IntegrationMethod method) const noexcept(false) {
-    Coordinate cood = eu::drift_coordinate(cood0, ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_)) : std::nullopt;
-    const size_t n_step = static_cast<size_t>(std::ceil(length_ / ds));
-    const double ds_step = length_ / n_step;
-    std::optional<Eigen::Matrix4d> tmat = std::nullopt;
-    std::optional<Eigen::Vector4d> dispout = std::nullopt;
-    if (evlp0) {
-        tmat = Eigen::Matrix4d::Identity();
-    }
-    if (disp0) {
-        dispout = disp->vector();
-    }
-    auto transfer_by_integration = get_transfer_func_ptr(method);
-    for (const size_t i : std::views::iota(0u, n_step)) {
-        (void)i; // unused variable
-        const auto [cood_next, tmat_step, disp_step] = (this->*transfer_by_integration)(cood, ds_step,
-            tmat.has_value() || dispout.has_value(), dispout.has_value());
-        cood = cood_next;
-        if (tmat) {
-            *tmat = (*tmat_step) * (*tmat);
-        }
-        if (dispout) {
-            *dispout = (*tmat_step) * (*dispout) + *disp_step;
-        }
-    }
-    std::optional<Envelope> evlp1 = std::nullopt;
-    if (tmat) {
-        evlp1 = evlp;
-        evlp1->transfer(*tmat, length_);
-    }
-    std::optional<Dispersion> disp1 = std::nullopt;
-    if (dispout) {
-        disp1 = Dispersion(*dispout, disp->s() + length_);
-    }
-    cood.x(cood.x() + dx_);
-    cood.y(cood.y() + dy_);
-    cood = eu::drift_coordinate(cood, -ds_);
-    if (evlp1) {
-        *evlp1 = eu::drift_envelope(*evlp1, -ds_);
-    }
-    if (disp1) {
-        *disp1 = eu::drift_dispersion(*disp1, -ds_);
-    }
-    return std::make_tuple(cood, evlp1, disp1);
+egret::Matrix6d egret::NonlinearMultipole::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds,
+    const IntegrationMethod method) const noexcept(false) {
+    const auto [tmat_list, s_ary] = transfer_matrix_array(cood0, ds, true, method);
+    return tmat_list.back();
 }
 
-/**
- * @brief Transfer a particle through the nonlinear multipole element and obtain arrays of coordinates, envelopes, and dispersions.
- * @param cood0 Initial coordinate.
- * @param evlp0 Initial envelope. (optional)
- * @param disp0 Initial dispersion. (optional)
- * @param ds Maximum step size for the transfer calculation.
- * @param endpoint Whether to include the endpoint in the output arrays.
- * @param method Integration method to use.
- * @return std::tuple<egret::CoordinateArray, std::optional<egret::EnvelopeArray>, std::optional<egret::DispersionArray>> Tuple of coordinate array, envelope array, and dispersion array.
- */
-std::tuple<egret::CoordinateArray, std::optional<egret::EnvelopeArray>, std::optional<egret::DispersionArray>>
-egret::NonlinearMultipole::transfer_array(const Coordinate &cood0,
-    const std::optional<Envelope> &evlp0, const std::optional<Dispersion> &disp0,
-    const double ds, const bool endpoint, const IntegrationMethod method) const noexcept(false) {
-    const auto s_array = Element::s_array(ds, endpoint); // ArrayXd
-    Coordinate cood = eu::drift_coordinate(cood0, ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_)) : std::nullopt;
-    const size_t n_step = static_cast<size_t>(s_array.size() - 1);
-    Eigen::Matrix<double, 4, Eigen::Dynamic> cood_array_out(4, s_array.size());
-    Eigen::ArrayXd s_array_out(s_array.size());
-    cood_array_out.col(0) = cood.vector();
-    s_array_out(0) = cood.s();
-    Eigen::Matrix4d tmat = Eigen::Matrix4d::Identity();
-    std::optional<std::vector<Eigen::Matrix4d>> tmat_array = std::nullopt;
-    std::optional<Eigen::Matrix<double, 4, Eigen::Dynamic>> disp_array = std::nullopt;
-    if (evlp) {
-        tmat_array = std::vector<Eigen::Matrix4d>();
-        tmat_array->reserve(s_array.size());
-        tmat_array->push_back(Eigen::Matrix4d::Identity());
+egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector6d &vec0, const double ds,
+    const bool endpoint, const IntegrationMethod method) const noexcept(false) {
+    const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
+    egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
+    egret::Vector6d vec = vec0;
+    out.col(0) = vec;
+    const auto step_method = get_step_func_ptr(method);
+    for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
+        vec = (this->*step_method)(vec, s_ary[i + 1] - s_ary[i], false).second;
+        out.col(i + 1) = vec;
     }
-    if (disp) {
-        disp_array = Eigen::Matrix<double, 4, Eigen::Dynamic>(4, s_array.size());
-        disp_array->col(0) = disp->vector();
-    }
-    auto transfer_by_integration = get_transfer_func_ptr(method);
-    for (const size_t i : std::views::iota(0u, n_step)) {
-        const double ds_step = s_array[i+1] - s_array[i];
-        const auto [cood_next, tmat_step, disp_step] = (this->*transfer_by_integration)(cood, ds_step,
-            evlp.has_value() || disp.has_value(), disp.has_value());
-        cood = cood_next;
-        if (tmat_array) {
-            tmat = (*tmat_step) * tmat;
-            tmat_array->push_back(tmat);
-        }
-        if (disp_array) {
-            disp_array->col(i+1) = (*tmat_step) * disp_array->col(i) + *disp_step;
-        }
-        auto cood_vec_out = cood.vector();
-        cood_array_out.col(i+1) = cood_vec_out;
-        s_array_out(i+1) = cood.s();
-    }
-    CoordinateArray cood1_array(cood_array_out, s_array_out,
-        Eigen::ArrayXd::Constant(s_array.size(), cood0.z()),
-        Eigen::ArrayXd::Constant(s_array.size(), cood0.delta()));
-    std::optional<EnvelopeArray> evlp1_array = std::nullopt;
-    if (tmat_array) {
-        evlp1_array = EnvelopeArray::transport(*evlp, *tmat_array, s_array);
-    }
-    std::optional<DispersionArray> disp1_array = std::nullopt;
-    if (disp_array) {
-        disp1_array = DispersionArray(*disp_array, s_array + disp->s());
-    }
-    cood1_array.x_array(cood1_array.x_array() + dx_);
-    cood1_array.y_array(cood1_array.y_array() + dy_);
-    cood1_array = eu::drift_coordinate_array(cood1_array, -ds_);
-    if (evlp1_array) {
-        *evlp1_array = eu::drift_envelope_array(*evlp1_array, -ds_);
-    }
-    if (disp1_array) {
-        *disp1_array = eu::drift_dispersion_array(*disp1_array, -ds_);
-    }
-    return std::make_tuple(cood1_array, evlp1_array, disp1_array);
+    return out;
+}
+
+egret::Vector6d egret::NonlinearMultipole::map_vector(const egret::Vector6d &vec0, const double ds,
+    const IntegrationMethod method) const noexcept(false) {
+    const Eigen::ArrayXd s_ary = Element::s_array(ds, true);
+    return map_vector_array(vec0, ds, true, method).col(s_ary.size() - 1);
 }

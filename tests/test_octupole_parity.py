@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -46,10 +46,14 @@
 # The octupole is a nonlinear multipole integrated numerically. Checks are:
 # - the strengths at a coordinate against the analytic expressions
 #   `k0 = k3 (x^3/6 - x y^2/2 + i (y^3/6 - x^2 y/2))` and `k1 = k3 (x^2 - y^2)/2 - i k3 x y`, including the additional
-#   quadrupole `k1` with its tilt and the momentum scaling `1/(1 + delta)`;
+#   quadrupole `k1` with its tilt (the strengths do not depend on `delta`);
 # - symplecticity of the transfer matrices (`M^T J M = J`) for the symplectic integrators;
 # - the zero-amplitude limit, which is a drift;
 # - convergence of the midpoint integrator with the step size.
+#
+# States are canonical 6D vectors `[x, px, y, py, z, delta]` and matrices are 6x6. The strict second-order Hamiltonian
+# makes the multipole force independent of `delta`, so `z` and `delta` pass through, the additive dispersion is zero,
+# and the dispersion along the magnet is the entrance dispersion transported by the transfer matrices.
 #
 # Synthetic fixtures are used (no SPring-8-II lattice).
 
@@ -84,17 +88,20 @@ ATOL = 1.0e-12
 SYMPLECTIC_METHODS = ("symplectic1", "symplectic2", "symplectic4")
 METHODS = ("midpoint", "rk4") + SYMPLECTIC_METHODS
 DS = 0.05
-COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4])  # x, x', y, y'
-S0 = 0.25
 Z0 = -0.02
 DELTA0 = 3.0e-4
-# Symplectic form for the ordering (x, x', y, y')
-J = np.zeros((4, 4))
-J[0, 1], J[1, 0], J[2, 3], J[3, 2] = 1.0, -1.0, 1.0, -1.0
+STATE_DIM = 6
+COORD_VECTOR = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, Z0, DELTA0])  # x, px, y, py, z, delta
+S0 = 0.25
+# Symplectic form for the ordering (x, px, y, py, z, delta)
+J = np.zeros((STATE_DIM, STATE_DIM))
+for _k in (0, 2, 4):
+    J[_k, _k + 1], J[_k + 1, _k] = 1.0, -1.0
 
 
 def drift_matrix(length: float) -> np.ndarray:
-    tmat = np.eye(4)
+    # 6x6 drift; z and delta are unchanged.
+    tmat = np.eye(STATE_DIM)
     tmat[0, 1] = length
     tmat[2, 3] = length
     return tmat
@@ -105,12 +112,15 @@ def make_octupole(module, k3: float = K3, **kwargs):
 
 
 def make_coordinate(module, vector: np.ndarray = COORD_VECTOR, delta: float = 0.0):
-    return module.Coordinate(vector.copy(), S0, Z0, delta)
+    vec = vector.copy()
+    vec[5] = delta
+    return module.Coordinate(vec, S0)
 
 
-def analytic_strengths(x0: float, y0: float, k3: float = K3, k1: float = 0.0, tilt_quad: float = 0.0,
-                       delta: float = 0.0) -> tuple[complex, complex]:
-    k3_eff, k1_eff = k3 / (1.0 + delta), k1 / (1.0 + delta)
+def analytic_strengths(x0: float, y0: float, k3: float = K3, k1: float = 0.0,
+                       tilt_quad: float = 0.0) -> tuple[complex, complex]:
+    # The force does not depend on delta (strict second-order Hamiltonian).
+    k3_eff, k1_eff = k3, k1
     quad_phase = np.exp(2.0j * tilt_quad)
     k0 = k3_eff * (x0**3 / 6.0 - 0.5 * x0 * y0**2 + 1.0j * (y0**3 / 6.0 - 0.5 * x0**2 * y0)) \
         + k1_eff * quad_phase * (x0 - 1.0j * y0)
@@ -178,14 +188,14 @@ print("Case 1 passed: constructor parity, attributes, copy independence, and k3 
 # %%
 for k1, tilt_quad, delta in ((0.0, 0.0, 0.0), (2.0, 0.3, 0.0), (2.0, 0.3, 0.01)):
     for x0, y0 in ((1.0e-3, -5.0e-4), (-2.0e-3, 3.0e-3), (0.0, 0.0)):
-        vector = np.array([x0, 0.0, y0, 0.0])
-        expected_k0, expected_k1 = analytic_strengths(x0, y0, K3, k1, tilt_quad, delta)
+        vector = np.array([x0, 0.0, y0, 0.0, 0.0, 0.0])
+        expected_k0, expected_k1 = analytic_strengths(x0, y0, K3, k1, tilt_quad)
         for module in (pyegret, cppegret):
             element = module.Octupole("O", LENGTH, K3, k1=k1, tilt_quad=tilt_quad)
             k0, kq = element.get_k(make_coordinate(module, vector=vector, delta=delta))
             assert_close(k0, expected_k0, err_msg=f"{module.__name__} k0 at ({x0}, {y0}), k1={k1}, delta={delta}")
             assert_close(kq, expected_k1, err_msg=f"{module.__name__} k1 at ({x0}, {y0}), k1={k1}, delta={delta}")
-print("Case 2 passed: strengths match the analytic expressions in both backends, including k1 and delta")
+print("Case 2 passed: strengths match the analytic expressions in both backends, including k1 and delta independence")
 
 
 # %% [markdown]
@@ -193,7 +203,7 @@ print("Case 2 passed: strengths match the analytic expressions in both backends,
 
 # %%
 for module in (pyegret, cppegret):
-    zero_amp = make_octupole(module).transfer_matrix(make_coordinate(module, vector=np.zeros(4)), DS)
+    zero_amp = make_octupole(module).transfer_matrix(make_coordinate(module, vector=np.zeros(STATE_DIM)), DS)
     assert_close(zero_amp, drift_matrix(LENGTH), err_msg=f"{module.__name__} zero amplitude")
     no_octupole = make_octupole(module, k3=0.0).transfer_matrix(make_coordinate(module), DS)
     assert_close(no_octupole, drift_matrix(LENGTH), err_msg=f"{module.__name__} k3 = 0")
@@ -229,7 +239,7 @@ print("Case 5 passed: symplectic integrators produce symplectic transfer matrice
 # %%
 STEP_SIZES = np.array([0.1, 0.05, 0.025])
 # Amplitude large enough that the octupole's nonlinearity is well above round-off
-CONV_VECTOR = np.array([0.02, 0.005, -0.01, 0.003])
+CONV_VECTOR = np.array([0.02, 0.005, -0.01, 0.003, 0.0, 0.0])
 reference = make_octupole(pyegret).transfer_matrix(make_coordinate(pyegret, vector=CONV_VECTOR), 1.0e-3, "symplectic4")
 for module in (pyegret, cppegret):
     errors = np.array([np.max(np.abs(make_octupole(module).transfer_matrix(make_coordinate(module, vector=CONV_VECTOR), ds,
@@ -277,10 +287,10 @@ print("Case 8 passed: coordinate transfer parity with offsets, kicks, and tilt")
 # %%
 py_arr, py_s = make_octupole(pyegret).transfer_matrix_array(make_coordinate(pyegret), 0.04, True)
 cpp_arr, cpp_s = make_octupole(cppegret).transfer_matrix_array(make_coordinate(cppegret), 0.04, True)
-assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), 4, 4)
+assert np.asarray(py_arr).shape == np.asarray(cpp_arr).shape == (len(py_s), STATE_DIM, STATE_DIM)
 assert_close(py_s, cpp_s, err_msg="array s")
 assert_close(cpp_arr, py_arr, err_msg="tmat array parity")
-assert_close(py_arr[0], np.eye(4), err_msg="first element is the identity")
+assert_close(py_arr[0], np.eye(STATE_DIM), err_msg="first element is the identity")
 print("Case 9 passed: transfer matrix array parity and N-first layout")
 
 
@@ -297,12 +307,16 @@ _, py_env_out, _ = make_octupole(pyegret).transfer(make_coordinate(pyegret), py_
 _, cpp_env_out, _ = make_octupole(cppegret).transfer(make_coordinate(cppegret), cpp_env, None, DS)
 assert_close(cpp_env_out.cov, py_env_out.cov, atol=1.0e-10, err_msg="parity envelope")
 
-DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4])
+DISP_VECTOR = np.array([2.0e-4, -1.0e-4, 5.0e-5, 1.0e-4, 0.0, 0.0])
 py_disp = pyegret.Dispersion(DISP_VECTOR.copy(), S0)
 cpp_disp = cppegret.Dispersion(DISP_VECTOR.copy(), S0)
 _, _, py_disp_out = make_octupole(pyegret).transfer(make_coordinate(pyegret), None, py_disp, DS)
 _, _, cpp_disp_out = make_octupole(cppegret).transfer(make_coordinate(cppegret), None, cpp_disp, DS)
 assert_close(cpp_disp_out.vector, py_disp_out.vector, err_msg="parity dispersion transfer")
+# The force does not depend on delta: the additive dispersion is zero and z, delta pass through.
+for module in (pyegret, cppegret):
+    additive = make_octupole(module).dispersion(make_coordinate(module), DS)
+    assert_close(additive, np.zeros(STATE_DIM), err_msg=f"{module.__name__} additive dispersion")
 print("Case 10 passed: envelope and dispersion transfer parity")
 
 
@@ -348,7 +362,7 @@ print("Case 12 passed: zero-length octupole is the identity in both backends")
 # - the array end equals the single-coordinate transfer;
 # - the finite difference `(x(delta) - x(0)) / delta` equals the output dispersion, because the orbit is
 #   linear in the momentum deviation;
-# - with a dipole kick, the zero-amplitude response is `[L kx / 2, kx, L ky / 2, ky]`;
+# - with a dipole kick, the zero-amplitude response is `[L kx / 2, kx, L ky / 2, ky, 0, 0]`;
 # - pyegret and cppegret agree along the whole trajectory.
 #
 # Failures are collected and reported together at the end of the cell. Tolerances depend on the order of accuracy
@@ -359,8 +373,8 @@ print("Case 12 passed: zero-length octupole is the identity in both backends")
 # symplectic4 along the magnet on a log scale.
 
 # %%
-TRAJ_OFFSET = np.array([0.002, 0.0, -0.001, 0.0])
-TRAJ_DISP0 = np.array([0.001, 0.0, 0.001, 0.0])
+TRAJ_OFFSET = np.array([0.002, 0.0, -0.001, 0.0, 0.0, 0.0])
+TRAJ_DISP0 = np.array([0.001, 0.0, 0.001, 0.0, 0.0, 0.0])
 TRAJ_DELTA = 1.0e-4
 TRAJ_DS = 0.05
 TRAJ_PARITY_ATOL = 1.0e-9
@@ -381,13 +395,15 @@ def trajectory_case(module, k3: float, kick: tuple[float, float], method: str) -
     sex = module.Octupole("S", LENGTH, k3, kick_x=kick[0], kick_y=kick[1])
     disp0 = module.Dispersion(TRAJ_DISP0.copy())
     cood0 = module.Coordinate(TRAJ_OFFSET.copy())
-    cood_plus = module.Coordinate(TRAJ_OFFSET + TRAJ_DISP0 * TRAJ_DELTA, 0.0, 0.0, TRAJ_DELTA)
-    cood_minus = module.Coordinate(TRAJ_OFFSET - TRAJ_DISP0 * TRAJ_DELTA, 0.0, 0.0, -TRAJ_DELTA)
+    shift = TRAJ_DISP0.copy()
+    shift[5] = 1.0
+    cood_plus = module.Coordinate(TRAJ_OFFSET + shift * TRAJ_DELTA, 0.0)
+    cood_minus = module.Coordinate(TRAJ_OFFSET - shift * TRAJ_DELTA, 0.0)
     arr, _, disp_arr = sex.transfer_array(cood0, ds=TRAJ_DS, disp0=disp0, method=method)
     arr_plus, _, _ = sex.transfer_array(cood_plus, ds=TRAJ_DS, method=method)
     arr_minus, _, _ = sex.transfer_array(cood_minus, ds=TRAJ_DS, method=method)
     single, _, _ = sex.transfer(module.Coordinate(TRAJ_OFFSET.copy()), disp0=disp0, ds=TRAJ_DS, method=method)
-    zero_amp, _, _ = sex.transfer(module.Coordinate(np.zeros(4)), ds=TRAJ_DS, method=method)
+    zero_amp, _, _ = sex.transfer(module.Coordinate(np.zeros(STATE_DIM)), ds=TRAJ_DS, method=method)
     return {
         "s": np.asarray(arr.s, dtype=float),
         "vector": np.asarray(arr.vector, dtype=float),
@@ -412,7 +428,7 @@ def trajectory_failures(label: str, traj: dict[str, np.ndarray], kick: tuple[flo
         ("fd y vs dispersion y", lambda: assert_close(traj["fd_y"], traj["disp_y"], atol=fd_atol)),
     ]
     if kick != (0.0, 0.0):
-        kick_expected = np.array([0.5 * LENGTH * kick[0], kick[0], 0.5 * LENGTH * kick[1], kick[1]])
+        kick_expected = np.array([0.5 * LENGTH * kick[0], kick[0], 0.5 * LENGTH * kick[1], kick[1], 0.0, 0.0])
         checks.append(("zero-amplitude kick response",
                        lambda: assert_close(traj["zero_amp_vector"], kick_expected, atol=kick_atol)))
     failures = []
@@ -489,7 +505,7 @@ for module in (pyegret, cppegret):
     for tilt_quad in (0.0, 0.3):
         octupole = module.Octupole("O", LENGTH, 0.0, k1=2.0, tilt_quad=tilt_quad)
         quadrupole = module.Quadrupole("Q", LENGTH, 2.0, tilt=tilt_quad)
-        zero = make_coordinate(module, vector=np.zeros(4), delta=0.0)
+        zero = make_coordinate(module, vector=np.zeros(STATE_DIM), delta=0.0)
         assert_close(octupole.transfer_matrix(zero, DS), quadrupole.transfer_matrix(zero, DS), atol=1.0e-9,
                      err_msg=f"{module.__name__} quadrupole equivalence tilt={tilt_quad}")
 print("Case 14 passed: k3 = 0 with k1 reproduces the quadrupole element in both backends")
@@ -508,15 +524,13 @@ ALIGN_METHODS = ("midpoint", "rk4", "symplectic1", "symplectic2", "symplectic4")
 
 
 def centred_map(module, centred, vector: np.ndarray, method: str) -> np.ndarray:
-    return centred.transfer(module.Coordinate(vector.copy(), 0.0, 0.0, 0.0), None, None, DS, method)[0].vector
+    return centred.transfer(module.Coordinate(vector.copy(), 0.0), None, None, DS, method)[0].vector
 
 
 def expected_aligned(module, centred, vector: np.ndarray, dx: float, dy: float, ds: float, method: str) -> np.ndarray:
-    offset = np.array([dx, 0.0, dy, 0.0])
-    drift_in = np.eye(4)
-    drift_in[0, 1], drift_in[2, 3] = ds, ds
-    drift_out = np.eye(4)
-    drift_out[0, 1], drift_out[2, 3] = -ds, -ds
+    offset = np.array([dx, 0.0, dy, 0.0, 0.0, 0.0])
+    drift_in = drift_matrix(ds)
+    drift_out = drift_matrix(-ds)
     return drift_out @ (centred_map(module, centred, drift_in @ vector - offset, method) + offset)
 
 
@@ -525,7 +539,7 @@ for dx, dy, ds in ALIGN_CASES:
         for module in (pyegret, cppegret):
             centred = make_octupole(module)
             aligned = make_octupole(module, dx=dx, dy=dy, ds=ds)
-            cood, _, _ = aligned.transfer(module.Coordinate(COORD_VECTOR.copy(), 0.0, 0.0, 0.0), None, None, DS,
+            cood, _, _ = aligned.transfer(module.Coordinate(COORD_VECTOR.copy(), 0.0), None, None, DS,
                                           method)
             expected = expected_aligned(module, centred, COORD_VECTOR, dx, dy, ds, method)
             assert_close(cood.vector, expected, atol=1.0e-9,

@@ -28,17 +28,15 @@ import numpy.typing as npt
 
 class DispersionArray(DispersionArrayABC, BaseArray):
     '''
-    Class for energy dispersion array.
+    Energy dispersion array class.
     '''
 
-    def __init__(self, vector: npt.NDArray[np.floating],
-                 s: npt.NDArray[np.floating], **kwargs):
+    def __init__(self, vector: npt.NDArray[np.floating] | None = None,
+                 s: npt.NDArray[np.floating] | None = None, **kwargs):
         '''
-        Initialize DispersionArray object.
-
         Args:
-            vector npt.NDArray[np.floating]: 4xN array of 4D dispersion vectors [eta_x, eta'_x, eta_y, eta'_y].
-            s npt.NDArray[np.floating]: 1D array of longitudinal positions [m].
+            vector npt.NDArray[np.floating]: 6xN array of 6D vectors [x, px, y, py, z, delta].
+            s npt.NDArray[np.floating]: Longitudinal position array [m] with shape (N,).
         '''
         if 'instance' in kwargs:
             self.instance = kwargs['instance']
@@ -49,113 +47,122 @@ class DispersionArray(DispersionArrayABC, BaseArray):
     @property
     def vector(self) -> npt.NDArray[np.floating]:
         '''
-        4xN array of 4D dispersion vectors [eta_x, eta'_x, eta_y, eta'_y].
+        6xN array of 6D vectors [x, px, y, py, z, delta].
         '''
         return self.instance.vector_array
 
     @property
     def x(self) -> npt.NDArray[np.floating]:
         '''
-        Array of horizontal dispersion eta_x [m].
+        Array with shape (N,): Horizontal dispersion [m].
         '''
         return self.instance.x_array
 
     @property
-    def xp(self) -> npt.NDArray[np.floating]:
+    def px(self) -> npt.NDArray[np.floating]:
         '''
-        Array of horizontal dispersion angle eta'_x [rad].
+        Array with shape (N,): Horizontal momentum dispersion d(px)/d(delta).
         '''
-        return self.instance.xp_array
+        return self.instance.px_array
 
     @property
     def y(self) -> npt.NDArray[np.floating]:
         '''
-        Array of vertical dispersion eta_y [m].
+        Array with shape (N,): Vertical dispersion [m].
         '''
         return self.instance.y_array
 
     @property
-    def yp(self) -> npt.NDArray[np.floating]:
+    def py(self) -> npt.NDArray[np.floating]:
         '''
-        Array of vertical dispersion angle eta'_y [rad].
+        Array with shape (N,): Vertical momentum dispersion d(py)/d(delta).
         '''
-        return self.instance.yp_array
+        return self.instance.py_array
+
+    @property
+    def z(self) -> npt.NDArray[np.floating]:
+        '''
+        Array with shape (N,): Longitudinal dispersion d(z)/d(delta) [m].
+        '''
+        return self.instance.z_array
+
+    @property
+    def delta(self) -> npt.NDArray[np.floating]:
+        '''
+        Array with shape (N,): Energy deviation derivative d(delta)/d(delta).
+        '''
+        return self.instance.delta_array
 
     @vector.setter
-    def vector(self, vector: npt.NDArray[np.floating]):
+    def vector(self, vector: npt.NDArray[np.floating]) -> None:
         '''
-        Set the 4xN array of 4D dispersion vectors [eta_x, eta'_x, eta_y, eta'_y].
-
-        Args:
-            vector npt.NDArray[np.floating]: 4xN array of 4D dispersion vectors.
+        Set the 6xN array of 6D vectors.
         '''
         self.instance.vector_array = vector
 
     @x.setter
-    def x(self, x: npt.NDArray[np.floating]):
+    def x(self, x: npt.NDArray[np.floating]) -> None:
         '''
-        Set the array of horizontal dispersion eta_x [m].
-
-        Args:
-            x npt.NDArray[np.floating]: Array of horizontal dispersion.
+        Set array with shape (N,): Horizontal dispersion [m].
         '''
         self.instance.x_array = x
 
-    @xp.setter
-    def xp(self, xp: npt.NDArray[np.floating]):
+    @px.setter
+    def px(self, px: npt.NDArray[np.floating]) -> None:
         '''
-        Set the array of horizontal dispersion angle eta'_x [rad].
-
-        Args:
-            xp npt.NDArray[np.floating]: Array of horizontal dispersion angle.
+        Set array with shape (N,): Horizontal momentum dispersion d(px)/d(delta).
         '''
-        self.instance.xp_array = xp
+        self.instance.px_array = px
 
     @y.setter
-    def y(self, y: npt.NDArray[np.floating]):
+    def y(self, y: npt.NDArray[np.floating]) -> None:
         '''
-        Set the array of vertical dispersion eta_y [m].
-
-        Args:
-            y npt.NDArray[np.floating]: Array of vertical dispersion.
+        Set array with shape (N,): Vertical dispersion [m].
         '''
         self.instance.y_array = y
 
-    @yp.setter
-    def yp(self, yp: npt.NDArray[np.floating]):
+    @py.setter
+    def py(self, py: npt.NDArray[np.floating]) -> None:
         '''
-        Set the array of vertical dispersion angle eta'_y [rad].
+        Set array with shape (N,): Vertical momentum dispersion d(py)/d(delta).
+        '''
+        self.instance.py_array = py
 
-        Args:
-            yp npt.NDArray[np.floating]: Array of vertical dispersion angle.
+    @z.setter
+    def z(self, z: npt.NDArray[np.floating]) -> None:
         '''
-        self.instance.yp_array = yp
+        Set array with shape (N,): Longitudinal dispersion d(z)/d(delta) [m].
+        '''
+        self.instance.z_array = z
+
+    @delta.setter
+    def delta(self, delta: npt.NDArray[np.floating]) -> None:
+        '''
+        Set array with shape (N,): Energy deviation derivative d(delta)/d(delta).
+        '''
+        self.instance.delta_array = delta
 
     def copy(self) -> DispersionArray:
         '''
         Returns:
-            DispersionArray: A copy of the dispersion array object.
+            DispersionArray: A copy of the object.
         '''
         return DispersionArray(self.instance.vector_array, self.instance.s_array)
 
-    def append(self, disp: DispersionArray):
+    def append(self, other: DispersionArray) -> None:
         '''
-        Append another dispersion array to this one.
-
-        Args:
-            disp DispersionArray: Another dispersion array to append.
+        Append another array to this one.
         '''
-        self.instance.append(disp.instance)
+        self.instance.append(other.instance)
 
     def from_s(self, s: float) -> Dispersion:
         '''
-        Get dispersion at the specified longitudinal position by linear interpolation.
+        Get the value at the longitudinal position s by linear interpolation.
 
         Args:
             s float: Longitudinal position [m]
 
         Returns:
-            Coordinate: Coordinate at the specified position.
+            Dispersion: Interpolated value.
         '''
-        instance = self.instance.from_s(s)
-        return Dispersion(instance=instance)
+        return Dispersion(None, None, instance=self.instance.from_s(s))

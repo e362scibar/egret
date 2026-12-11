@@ -27,15 +27,15 @@ import numpy.typing as npt
 
 class CoordinateArray(BaseArray):
     '''
-    Base class for phase-space coordinate array.
+    Base class for phase-space coordinate arrays.
     '''
-    index = {'x': 0, 'xp': 1, 'y': 2, 'yp': 3}
+    index = {'x': 0, 'px': 1, 'y': 2, 'py': 3, 'z': 4, 'delta': 5}
 
     @property
     @abstractmethod
     def vector(self) -> npt.NDArray[np.floating]:
         '''
-        4xN array of 4D phase-space vectors [x, x', y, y'].
+        6xN array of 6D vectors [x, px, y, py, z, delta].
         '''
         pass
 
@@ -43,15 +43,15 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def x(self) -> npt.NDArray[np.floating]:
         '''
-        Horizontal position array with shape (N,).
+        Array with shape (N,): Horizontal position [m].
         '''
         pass
 
     @property
     @abstractmethod
-    def xp(self) -> npt.NDArray[np.floating]:
+    def px(self) -> npt.NDArray[np.floating]:
         '''
-        Horizontal angle array with shape (N,).
+        Array with shape (N,): Horizontal canonical momentum px/P0.
         '''
         pass
 
@@ -59,15 +59,15 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def y(self) -> npt.NDArray[np.floating]:
         '''
-        Vertical position array with shape (N,).
+        Array with shape (N,): Vertical position [m].
         '''
         pass
 
     @property
     @abstractmethod
-    def yp(self) -> npt.NDArray[np.floating]:
+    def py(self) -> npt.NDArray[np.floating]:
         '''
-        Vertical angle array with shape (N,).
+        Array with shape (N,): Vertical canonical momentum py/P0.
         '''
         pass
 
@@ -75,7 +75,7 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def z(self) -> npt.NDArray[np.floating]:
         '''
-        Longitudinal displacement array [m] with shape (N,).
+        Array with shape (N,): Longitudinal displacement z = s - c t [m].
         '''
         pass
 
@@ -83,7 +83,23 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def delta(self) -> npt.NDArray[np.floating]:
         '''
-        Relative momentum deviation array with shape (N,).
+        Array with shape (N,): Canonical energy deviation (E - E0)/(c P0).
+        '''
+        pass
+
+    @property
+    @abstractmethod
+    def xp(self) -> npt.NDArray[np.floating]:
+        '''
+        Array with shape (N,): Horizontal angle x' = px/(1+delta) [rad].
+        '''
+        pass
+
+    @property
+    @abstractmethod
+    def yp(self) -> npt.NDArray[np.floating]:
+        '''
+        Array with shape (N,): Vertical angle y' = py/(1+delta) [rad].
         '''
         pass
 
@@ -91,10 +107,7 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def vector(self, vector: npt.NDArray[np.floating]) -> None:
         '''
-        Set 4xN array of 4D phase-space vectors [x, x', y, y'].
-
-        Args:
-            vector npt.NDArray[np.floating]: 4xN array of phase-space vectors.
+        Set the 6xN array of 6D vectors.
         '''
         pass
 
@@ -102,21 +115,15 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def x(self, x: npt.NDArray[np.floating]) -> None:
         '''
-        Set horizontal position array with shape (N,).
-
-        Args:
-            x float: Horizontal position array.
+        Set array with shape (N,): Horizontal position [m].
         '''
         pass
 
-    @xp.setter
+    @px.setter
     @abstractmethod
-    def xp(self, xp: npt.NDArray[np.floating]) -> None:
+    def px(self, px: npt.NDArray[np.floating]) -> None:
         '''
-        Set horizontal angle array with shape (N,).
-
-        Args:
-            xp float: Horizontal angle array.
+        Set array with shape (N,): Horizontal canonical momentum px/P0.
         '''
         pass
 
@@ -124,21 +131,15 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def y(self, y: npt.NDArray[np.floating]) -> None:
         '''
-        Set vertical position array with shape (N,).
-
-        Args:
-            y float: Vertical position array.
+        Set array with shape (N,): Vertical position [m].
         '''
         pass
 
-    @yp.setter
+    @py.setter
     @abstractmethod
-    def yp(self, yp: npt.NDArray[np.floating]) -> None:
+    def py(self, py: npt.NDArray[np.floating]) -> None:
         '''
-        Set vertical angle array with shape (N,).
-
-        Args:
-            yp float: Vertical angle array.
+        Set array with shape (N,): Vertical canonical momentum py/P0.
         '''
         pass
 
@@ -146,10 +147,7 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def z(self, z: npt.NDArray[np.floating]) -> None:
         '''
-        Set longitudinal displacement array [m] with shape (N,).
-
-        Args:
-            z float: Longitudinal displacement array.
+        Set array with shape (N,): Longitudinal displacement z = s - c t [m].
         '''
         pass
 
@@ -157,42 +155,50 @@ class CoordinateArray(BaseArray):
     @abstractmethod
     def delta(self, delta: npt.NDArray[np.floating]) -> None:
         '''
-        Set relative momentum deviation array with shape (N,).
+        Set array with shape (N,): Canonical energy deviation (E - E0)/(c P0).
+        '''
+        pass
 
-        Args:
-            delta float: Relative momentum deviation array.
+    @xp.setter
+    @abstractmethod
+    def xp(self, xp: npt.NDArray[np.floating]) -> None:
+        '''
+        Set array with shape (N,): Horizontal angle x' = px/(1+delta) [rad].
+        '''
+        pass
+
+    @yp.setter
+    @abstractmethod
+    def yp(self, yp: npt.NDArray[np.floating]) -> None:
+        '''
+        Set array with shape (N,): Vertical angle y' = py/(1+delta) [rad].
         '''
         pass
 
     @abstractmethod
     def copy(self) -> CoordinateArray:
         '''
-        Create a copy.
-
         Returns:
-            CoordinateArray: A copy of the coordinate array object.
+            CoordinateArray: A copy of the object.
         '''
         pass
 
     @abstractmethod
-    def append(self, cood: CoordinateArray) -> None:
+    def append(self, other: CoordinateArray) -> None:
         '''
-        Append another coordinate array to this one.
-
-        Args:
-            cood CoordinateArray: Coordinate array to append.
+        Append another array to this one.
         '''
         pass
 
     @abstractmethod
     def from_s(self, s: float) -> Coordinate:
         '''
-        Get coordinate at the specified longitudinal position by linear interpolation.
+        Get the value at the longitudinal position s by linear interpolation.
 
         Args:
             s float: Longitudinal position [m]
 
         Returns:
-            Coordinate: Coordinate at the specified position.
+            Coordinate: Interpolated value.
         '''
         pass

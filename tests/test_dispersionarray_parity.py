@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.3
+#       jupytext_version: 1.19.5
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -77,11 +77,12 @@ S_STEP = 1.0
 DISP_SCALE = 1.0e-4
 ATOL = 1.0e-14
 
-COMPONENT_ROWS = {"x": 0, "xp": 1, "y": 2, "yp": 3}
+STATE_DIM = 6
+COMPONENT_ROWS = {"x": 0, "px": 1, "y": 2, "py": 3, "z": 4, "delta": 5}
 
 rng = np.random.default_rng(RNG_SEED)
 S_GRID = np.arange(N_POINTS, dtype=float) * S_STEP
-VECTOR = rng.normal(0.0, DISP_SCALE, size=(4, N_POINTS))
+VECTOR = rng.normal(0.0, DISP_SCALE, size=(STATE_DIM, N_POINTS))
 
 
 # %%
@@ -90,9 +91,11 @@ def array_snapshot(arr) -> dict[str, np.ndarray]:
         "vector": np.array(arr.vector, dtype=float).copy(),
         "s": np.array(arr.s, dtype=float).copy(),
         "x": np.array(arr.x, dtype=float).copy(),
-        "xp": np.array(arr.xp, dtype=float).copy(),
+        "px": np.array(arr.px, dtype=float).copy(),
         "y": np.array(arr.y, dtype=float).copy(),
-        "yp": np.array(arr.yp, dtype=float).copy(),
+        "py": np.array(arr.py, dtype=float).copy(),
+        "z": np.array(arr.z, dtype=float).copy(),
+        "delta": np.array(arr.delta, dtype=float).copy(),
     }
 
 
@@ -102,14 +105,14 @@ def assert_snapshot_equal(left: dict, right: dict, atol: float = ATOL) -> None:
         np.testing.assert_allclose(left[key], right[key], atol=atol, rtol=0.0, err_msg=key)
 
 
-def assert_raises(fn, expected: type[Exception]) -> None:
+def assert_raises(fn, expected: type[Exception] | tuple[type[Exception], ...]) -> None:
     try:
         fn()
     except expected:
         return
     except Exception as exc:
-        raise AssertionError(f"expected {expected.__name__}, got {type(exc).__name__}: {exc}") from exc
-    raise AssertionError(f"expected {expected.__name__} but none was raised")
+        raise AssertionError(f"expected {expected}, got {type(exc).__name__}: {exc}") from exc
+    raise AssertionError(f"expected {expected} but none was raised")
 
 
 def returned_vector_is_isolated(arr) -> bool:
@@ -145,6 +148,8 @@ py_snap = array_snapshot(py_arr)
 cpp_snap = array_snapshot(cpp_arr)
 assert_snapshot_equal(py_snap, cpp_snap)
 np.testing.assert_allclose(py_snap["vector"], VECTOR, atol=ATOL, rtol=0.0)
+for key, row in COMPONENT_ROWS.items():
+    np.testing.assert_allclose(py_snap[key], VECTOR[row], atol=ATOL, rtol=0.0, err_msg=key)
 assert len(py_arr) == len(cpp_arr) == N_POINTS
 display({"case1_py_snapshot": py_snap, "case1_cpp_snapshot": cpp_snap})
 print("Case 1 passed: constructor parity")
@@ -334,7 +339,7 @@ INVALID_DISPERSION_USES = {
     "s setter: decreasing": lambda m: setattr(m.DispersionArray(VECTOR.copy(), S_GRID.copy()), "s", S_GRID[::-1].copy()),
     "vector setter: columns": lambda m: setattr(m.DispersionArray(VECTOR.copy(), S_GRID.copy()), "vector", VECTOR[:, :-1].copy()),
     "x setter: length 1 (no broadcasting)": lambda m: setattr(m.DispersionArray(VECTOR.copy(), S_GRID.copy()), "x", np.array([5.0])),
-    "xp setter: length": lambda m: setattr(m.DispersionArray(VECTOR.copy(), S_GRID.copy()), "xp", np.zeros(N_POINTS - 1)),
+    "px setter: length": lambda m: setattr(m.DispersionArray(VECTOR.copy(), S_GRID.copy()), "px", np.zeros(N_POINTS - 1)),
 }
 
 for name, use in INVALID_DISPERSION_USES.items():
@@ -343,6 +348,10 @@ for name, use in INVALID_DISPERSION_USES.items():
             assert_raises(lambda: use(module), ValueError)
         except AssertionError as exc:
             raise AssertionError(f"{name} [{module.__name__}]: {exc}") from exc
+# A wrong row count is reported as ValueError (pyegret) or TypeError (pybind11 Eigen shape check in cppegret).
+for module in (pyegret, cppegret):
+    assert_raises(lambda: module.DispersionArray(VECTOR[:4].copy(), S_GRID.copy()), (ValueError, TypeError))
+print("4-row vector rejected in both backends")
 print(f"Case 12 passed: {len(INVALID_DISPERSION_USES)} invalid uses rejected in both backends")
 
 

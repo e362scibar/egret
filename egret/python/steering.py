@@ -118,34 +118,70 @@ class Steering(SteeringABC, Element):
         return Steering(self._name, self.length, self._kick_x, self._kick_y,
                         self._dx, self._dy, self._ds, self._tilt, self._info)
 
-    def _tilted_kick(self, delta) -> Tuple[float, float]:
+    def _tilted_kick(self) -> Tuple[float, float]:
         '''
-        Get the tilted kick angles.
-
-        Args:
-            delta float: Relative energy deviation.
+        Get the tilted kick: the canonical momentum kick (dpx, dpy) over the whole magnet.
 
         Returns:
-            Tuple[float, float]: Tilted kick angles (dxp_tilted, dyp_tilted).
+            Tuple[float, float]: Tilted kick (dpx, dpy).
         '''
         cosphi, sinphi = np.cos(self.tilt), np.sin(self.tilt)
-        rotmat = np.array([[cosphi, -sinphi], [sinphi, cosphi]])
-        kick_tilted = np.dot(rotmat, np.array([self.kick_x, self.kick_y])) / (1. + delta)
-        return kick_tilted[0], kick_tilted[1]
+        return (cosphi * self.kick_x - sinphi * self.kick_y, sinphi * self.kick_x + cosphi * self.kick_y)
+
+    def _fraction(self, s: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Fraction of the kick applied up to s (1 for a zero-length magnet, i.e. a thin kick).
+        '''
+        if self._length > 0.:
+            return s / self._length
+        return np.ones_like(s)
+
+    def _map_array(self, vec0: npt.NDArray[np.floating], s: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Exact map of H = (px^2 + py^2) / 2 - (kx x + ky y) / L up to the positions s.
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector.
+            s npt.NDArray[np.floating]: Positions from the entrance [m], shape (N,).
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vectors of shape (6, N).
+        '''
+        kx, ky = self._tilted_kick()
+        u = self._fraction(s)
+        out = np.repeat(np.asarray(vec0, dtype=float)[:, np.newaxis], len(s), axis=1)
+        out[0] += vec0[1] * s + 0.5 * kx * s * u
+        out[1] += kx * u
+        out[2] += vec0[3] * s + 0.5 * ky * s * u
+        out[3] += ky * u
+        return out
+
+    def _jacobian_array(self, vec0: npt.NDArray[np.floating], s: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Jacobian of the map up to the positions s (the map does not depend on delta).
+
+        Returns:
+            npt.NDArray[np.floating]: Jacobians of shape (N, 6, 6).
+        '''
+        jac = np.repeat(np.eye(6)[np.newaxis, :, :], len(s), axis=0)
+        jac[:, 0, 1] = s
+        jac[:, 2, 3] = s
+        return jac
 
     def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
-        Transfer matrix of the steering magnet.
+        Transfer matrix (Jacobian of the map at cood0) of the steering magnet.
 
         Args:
-            cood0 Coordinate: Initial coordinate (not used in the steering magnet).
+            cood0 Coordinate: Initial coordinate. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration. (not used in the steering magnet).
             method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the steering magnet).
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        return Drift.transfer_matrix_from_length(self._length)
+        vec0 = np.zeros(6) if cood0 is None else cood0.vector
+        return self._jacobian_array(vec0, np.array([self._length]))[0]
 
     def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
@@ -153,144 +189,48 @@ class Steering(SteeringABC, Element):
         Transfer matrix array along the steering magnet.
 
         Args:
-            cood0 Coordinate: Initial coordinate (not used in the steering magnet).
+            cood0 Coordinate: Initial coordinate. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
             method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the steering magnet).
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
-        return Drift.transfer_matrix_array_from_length(self._length, ds, endpoint)
-
-    def dispersion(self, cood0: Coordinate, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
-        '''
-        Additive dispersion function at the end of the steering magnet.
-
-        Args:
-            cood0 Coordinate: Initial coordinate. (Only delta is used here.)
-            ds float: Maximum step size for integration [m]. (Not used in this method.)
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Steering class.)
-
-        Returns:
-            npt.NDArray[np.floating]: Additive dispersion function [eta_x, eta_x', eta_y, eta_y'].
-        '''
-        kick_x, kick_y = self._tilted_kick(cood0.delta)
-        eta_xp, eta_yp = -kick_x, -kick_y
-        eta_x = -0.5 * kick_x * self._length
-        eta_y = -0.5 * kick_y * self._length
-        return np.array([eta_x, eta_xp, eta_y, eta_yp])
-
-    def dispersion_array(self, cood0: Coordinate, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
-        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
-        '''
-        Additive dispersion function along the steering magnet.
-
-        Args:
-            cood0 Coordinate: Initial coordinate.
-            ds float: Maximum step size [m].
-            endpoint bool: If True, include the endpoint.
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Steering class.)
-
-        Returns:
-            npt.NDArray[np.floating]: Dispersion function array of shape (4, N).
-            npt.NDArray[np.floating]: Longitudinal positions [m].
-        '''
+        vec0 = np.zeros(6) if cood0 is None else cood0.vector
         s = self.s_array(ds, endpoint)
-        kick_x, kick_y = self._tilted_kick(cood0.delta)
-        if np.abs(self._length) > 0.:
-            eta_xp = -kick_x * s / self._length
-            eta_yp = -kick_y * s / self._length
-            eta_x = -0.5 * kick_x * s**2 / self._length
-            eta_y = -0.5 * kick_y * s**2 / self._length
-        else:
-            eta_xp = np.array([-kick_x])
-            eta_yp = np.array([-kick_y])
-            eta_x = np.array([0.])
-            eta_y = np.array([0.])
-        disp = np.array([eta_x, eta_xp, eta_y, eta_yp])
-        return disp, s
+        return self._jacobian_array(vec0, s), s
 
-    def transfer(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1, method: str = 'symplectic4') \
-        -> Tuple[Coordinate, Envelope, Dispersion]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
-        Calculate the coordinate, envelope, and dispersion after the steering magnet.
+        Canonical map of the steering magnet (uniform transverse kick over its length).
 
         Args:
-            cood0 Coordinate: Initial coordinate.
-            evlp0 Envelope: Initial beam envelope (optional).
-            disp0 Dispersion: Initial dispersion (optional).
-            ds float: Maximum step size [m] for integration (not used in the Steering class).
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Steering class.)
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m] (not used in the steering magnet).
+            method str: Integration method (not used in the steering magnet).
 
         Returns:
-            Coordinate: Coordinate after the element.
-            Envelope: Beam envelope after the element (if evlp0 is provided).
-            Dispersion: Dispersion after the element (if disp0 is provided).
+            npt.NDArray[np.floating]: Canonical vector at the end of the magnet.
         '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
-        kick_x, kick_y = self._tilted_kick(cood0.delta)
-        dx, dy = 0.5 * self._length * kick_x, 0.5 * self._length * kick_y
-        tmat = self.transfer_matrix(cood0, ds, method)
-        coodvec = np.dot(tmat, cood.vector) + np.array([dx, kick_x, dy, kick_y])
-        cood1 = Coordinate(coodvec, cood0.s + self._length, cood0.z, cood0.delta)
-        if evlp is not None:
-            evlp1 = evlp
-            evlp1.transfer(tmat, self._length)
-        else:
-            evlp1 = None
-        if disp is not None:
-            dispvec = np.dot(tmat, disp.vector) + self.dispersion(cood0, ds, method)
-            disp1 = Dispersion(dispvec, disp0.s + self._length)
-        else:
-            disp1 = None
-        cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
-        return cood1, evlp1, disp1
+        return self._map_array(vec0, np.array([self._length]))[:, 0]
 
-    def transfer_array(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                       ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
-        -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
+                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
-        Calculate the coordinate array along the steering magnet.
+        Canonical map array along the steering magnet.
 
         Args:
-            cood0 Coordinate: Initial coordinate.
-            evlp0 Envelope: Initial beam envelope (optional).
-            disp0 Dispersion: Initial dispersion (optional).
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the Steering class.)
+            method str: Integration method (not used in the steering magnet).
 
         Returns:
-            CoordinateArray: Coordinate array along the element.
-            EnvelopeArray: Beam envelope array along the element (if evlp0 is provided).
-            DispersionArray: Dispersion array along the element (if disp0 is provided).
+            npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
         '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
-        kick_x, kick_y = self._tilted_kick(cood0.delta)
-        tmat, s = self.transfer_matrix_array(cood0, ds, endpoint, method)
-        if np.abs(self._length) > 0.:
-            x, y = 0.5 * s**2 * kick_x / self._length, 0.5 * s**2 * kick_y / self._length
-            xp, yp = s * kick_x / self._length, s * kick_y / self._length
-        else:
-            x, y = np.array([0.]), np.array([0.])
-            xp, yp = np.array([kick_x]), np.array([kick_y])
-        coodvec = np.matmul(tmat, cood.vector).T + np.array([x, xp, y, yp])
-        cood1 = CoordinateArray(coodvec, s + cood0.s,
-                                np.full_like(s, cood0.z), np.full_like(s, cood0.delta))
-        if evlp is not None:
-            evlp1 = EnvelopeArray.transport(evlp, tmat, s)
-        else:
-            evlp1 = None
-        if disp is not None:
-            disp_add, _ = self.dispersion_array(cood0, ds, endpoint, method)
-            dispvec = np.matmul(tmat, disp.vector).T + disp_add
-            disp1 = DispersionArray(dispvec, s + disp0.s)
-        else:
-            disp1 = None
-        cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
-        return cood1, evlp1, disp1
+        return self._map_array(vec0, self.s_array(ds, endpoint))
 
     def set_steering(self, kick_x: float | None = None, kick_y: float | None = None) -> None:
         '''

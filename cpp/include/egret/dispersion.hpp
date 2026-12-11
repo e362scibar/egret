@@ -1,6 +1,6 @@
 /**
  * @file dispersion.hpp
- * @brief Definition of the Dispersion class representing dispersion functions.
+ * @brief Class representing an energy dispersion in 6D phase space
  * @author Hirokazu Maesaka
  * @date 2025
  */
@@ -28,89 +28,63 @@
 
 #include <Eigen/Dense>
 
+#include "egret/state.hpp"
+
 namespace egret {
     class Dispersion;
 }
 
+/**
+ * @brief Class representing an energy dispersion in canonical 6D phase space (x, px, y, py, z, delta).
+ */
 class egret::Dispersion {
 protected:
-    //! 4D vector representing dispersion function
-    Eigen::Vector4d vector_;
-    //! Longitudinal position s
+    //! 6D vector (x, px, y, py, z, delta)
+    egret::Vector6d vector_;
+    //! Longitudinal position s along the reference orbit
     double s_;
 
 public:
     /**
-     * @brief Construct a new Dispersion object.
-     * @param v 4D vector representing dispersion function
+     * @brief Construct the object.
+     * @param vector 6D vector (x, px, y, py, z, delta)
      * @param s Longitudinal position
      */
-    Dispersion(const Eigen::Vector4d &vector=Eigen::Vector4d::Zero(), double s=0.) :
-        vector_(vector), s_(s) {}
-    /**
-     * @brief Destroy the Dispersion object.
-     */
+    explicit Dispersion(const egret::Vector6d &vector = egret::Vector6d::Zero(), const double s = 0.0)
+        : vector_(vector), s_(s) {}
     virtual ~Dispersion() = default;
 
-    /**
-     * @brief Get the 4D vector representing dispersion function.
-     * @return Eigen::Vector4d 4D vector (Dx, Dpx, Dy, Dpy)
-     */
-    const Eigen::Vector4d& vector() const { return vector_; }
-    /**
-     * @brief Get the longitudinal position s.
-     * @return double Longitudinal position s
-     */
+    /// @brief Get the 6D vector.
+    const egret::Vector6d& vector() const { return vector_; }
+    /// @brief Get the longitudinal position s.
     double s() const { return s_; }
-    /**
-     * @brief Get the x components of the dispersion vector.
-     * @return double x component
-     */
-    double x() const { return vector_(0); };
-    /**
-     * @brief Get the x' component of the dispersion vector.
-     * @return double x' component
-     */
-    double xp() const { return vector_(1); };
-    /**
-     * @brief Get the y component of the dispersion vector.
-     * @return double y component
-     */
-    double y() const { return vector_(2); };
-    /**
-     * @brief Get the y' component of the dispersion vector.
-     * @return double y' component
-     */
-    double yp() const { return vector_(3); };
+    /// @brief Get horizontal dispersion [m].
+    double x() const { return vector_(0); }
+    /// @brief Get horizontal momentum dispersion.
+    double px() const { return vector_(1); }
+    /// @brief Get vertical dispersion [m].
+    double y() const { return vector_(2); }
+    /// @brief Get vertical momentum dispersion.
+    double py() const { return vector_(3); }
+    /// @brief Get longitudinal dispersion [m].
+    double z() const { return vector_(4); }
+    /// @brief Get energy deviation derivative.
+    double delta() const { return vector_(5); }
 
-    /**
-     * @brief Set the 4D vector representing dispersion function.
-     * @param vector 4D vector representing dispersion function
-     */
-    void vector(const Eigen::Vector4d &vector) { vector_ = vector; }
-    /**
-     * @brief Set the longitudinal position s.
-     * @param s Longitudinal position s
-     */
+    /// @brief Set the 6D vector.
+    void vector(const egret::Vector6d &vector) { vector_ = vector; }
+    /// @brief Set the longitudinal position s.
     void s(const double s) { s_ = s; }
-    /**
-     * @brief Set the x component of the dispersion vector.
-     * @param x x component
-     */
-    void x(const double x) { vector_(0) = x; };
-    /**
-     * @brief Set the x' component of the dispersion vector.
-     * @param xp x' component
-     */
-    void xp(const double xp) { vector_(1) = xp; };
-    /**
-     * @brief Set the y component of the dispersion vector.
-     * @param y y component
-     */
-    void y(const double y) { vector_(2) = y; };
-    /**
-     * @brief Set the y' component of the dispersion vector.
-     * @param yp y' component
-     */
-    void yp(const double yp) { vector_(3) = yp; };
+    /// @brief Set horizontal dispersion [m].
+    void x(const double x) { vector_(0) = x; }
+    /// @brief Set horizontal momentum dispersion.
+    void px(const double px) { vector_(1) = px; }
+    /// @brief Set vertical dispersion [m].
+    void y(const double y) { vector_(2) = y; }
+    /// @brief Set vertical momentum dispersion.
+    void py(const double py) { vector_(3) = py; }
+    /// @brief Set longitudinal dispersion [m].
+    void z(const double z) { vector_(4) = z; }
+    /// @brief Set energy deviation derivative.
+    void delta(const double delta) { vector_(5) = delta; }
 };

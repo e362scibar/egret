@@ -290,7 +290,7 @@ class Element(ElementABC, Object):
             method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}')
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
         return self.instance.transfer_matrix(cood0.instance if cood0 is not None else None, ds,
                                              self.INTEGRATION_METHODS[method])
@@ -307,12 +307,42 @@ class Element(ElementABC, Object):
             method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}')
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         tmat, s = self.instance.transfer_matrix_array(cood0.instance if cood0 is not None else None, ds, endpoint,
                                                      self.INTEGRATION_METHODS[method])
         return np.array(tmat), s
+
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of an element without sub-elements, in the element frame (no alignment offsets).
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m] for integration.
+            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}')
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vector at the end of the element.
+        '''
+        return self.instance.map_vector(vec0, ds, self.INTEGRATION_METHODS[method])
+
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
+                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array along an element without sub-elements, in the element frame (no alignment offsets).
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m].
+            endpoint bool: If True, include the endpoint.
+            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}')
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
+        '''
+        return self.instance.map_vector_array(vec0, ds, endpoint, self.INTEGRATION_METHODS[method])
 
     def dispersion(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
@@ -324,7 +354,7 @@ class Element(ElementABC, Object):
             method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}')
 
         Returns:
-            npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_x', eta_y, eta_y'].
+            npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_px, eta_y, eta_py, eta_z, 0].
         '''
         return self.instance.dispersion(cood0.instance if cood0 is not None else None, ds,
                                         self.INTEGRATION_METHODS[method])
@@ -341,7 +371,7 @@ class Element(ElementABC, Object):
             method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}')
 
         Returns:
-            npt.NDArray[np.floating]: Dispersion array of shape (4, N).
+            npt.NDArray[np.floating]: Dispersion array of shape (6, N).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         return self.instance.dispersion_array(cood0.instance if cood0 is not None else None, ds, endpoint,
@@ -442,7 +472,7 @@ class Element(ElementABC, Object):
             method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}')
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix from s to the end of the element.
+            npt.NDArray[np.floating]: 6x6 transfer matrix from s to the end of the element.
         '''
         return self.instance.transfer_matrix_from_s(s, cood0.instance, ds, self.INTEGRATION_METHODS[method])
 

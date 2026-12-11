@@ -27,6 +27,7 @@ from .envelope import Envelope
 from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
+from .drift_util import drift_map, drift_jacobian
 import numpy as np
 import numpy.typing as npt
 from typing import List, Tuple
@@ -259,11 +260,11 @@ class Element(ElementABC, Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix.
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
         if self._elements is None:
             raise NotImplementedError('transfer_matrix method not implemented in the base class.')
-        tmat = np.eye(4)
+        tmat = np.eye(6)
         if cood0 is not None:
             cood, _, _ = self.drift_transfer(self._ds, cood0, None, None)
             cood.x -= self._dx
@@ -290,7 +291,7 @@ class Element(ElementABC, Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 4, 4).
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         if self._elements is None:
@@ -299,7 +300,7 @@ class Element(ElementABC, Object):
         cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
         cood.x -= self._dx
         cood.y -= self._dy
-        tmat = np.eye(4)
+        tmat = np.eye(6)
         tmat_arrays = []
         s_arrays = []
         s0 = 0.0
@@ -316,7 +317,7 @@ class Element(ElementABC, Object):
         if endpoint:
             tmat_arrays.append(tmat[np.newaxis, :, :])
             s_arrays.append(np.array([s0]))
-        return np.array(tmat_arrays), np.hstack(s_arrays)
+        return np.concatenate(tmat_arrays, axis=0), np.hstack(s_arrays)
 
     def dispersion(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
         '''
@@ -329,18 +330,21 @@ class Element(ElementABC, Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_x', eta_y, eta_y'].
+            npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_px, eta_y, eta_py, eta_z, 0].
+                It is the delta column of the transfer matrix with the (trivial) delta component set to zero.
         '''
-        if self._elements is None:
-            return np.zeros(4)
         cood = cood0 if cood0 is not None else Coordinate()
+        if self._elements is None:
+            return self._additive_dispersion(self.transfer_matrix(cood, ds, method))
         cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
         cood.x -= self._dx
         cood.y -= self._dy
         disp = Dispersion()
         for elem in self._elements:
             cood, _, disp = elem.transfer(cood, None, disp, ds, method)
-        _, _, disp = self.drift_transfer(-self._ds, None, None, disp)
+        cood.x += self._dx
+        cood.y += self._dy
+        _, _, disp = self.drift_transfer(-self._ds, cood, None, disp)
         return disp.vector
 
     def dispersion_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
@@ -356,19 +360,20 @@ class Element(ElementABC, Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
-            npt.NDArray[np.floating]: Dispersion array of shape (4, N).
+            npt.NDArray[np.floating]: Dispersion array of shape (6, N).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
-        if self._elements is None:
-            s = self.s_array(ds, endpoint)
-            return np.zeros((4, len(s))), s
         cood = cood0 if cood0 is not None else Coordinate()
+        if self._elements is None:
+            tmat, s = self.transfer_matrix_array(cood, ds, endpoint, method)
+            return self._additive_dispersion_array(tmat), s
         disp = Dispersion()
         cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
         cood.x -= self._dx
         cood.y -= self._dy
         s0 = 0.
         disparray = None
+        coodarray = None
         for elem in self._elements:
             disp_elem, s_elem = elem.dispersion_array(cood, ds, False, method)
             tmat, _ = elem.transfer_matrix_array(cood, ds, False, method)
@@ -377,12 +382,81 @@ class Element(ElementABC, Object):
                 disparray = DispersionArray(dispvec, s_elem + s0)
             else:
                 disparray.append(DispersionArray(dispvec, s_elem + s0))
+            if self._ds != 0.:
+                coodarray_elem, _, _ = elem.transfer_array(cood, None, None, ds, False, method)
+                if coodarray is None:
+                    coodarray = coodarray_elem
+                else:
+                    coodarray.append(coodarray_elem)
             s0 += elem.length
             cood, _, disp = elem.transfer(cood, None, disp, ds, method)
         if endpoint:
             disparray.append(DispersionArray(disp.vector[:, np.newaxis], np.array([s0])))
-        _, _, disparray = self.drift_transfer_array(-self._ds, None, None, disparray)
+            if self._ds != 0.:
+                coodarray.append(CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s])))
+        if self._ds != 0.:
+            coodarray = CoordinateArray(coodarray.vector + np.array([[self._dx], [0.], [self._dy], [0.], [0.], [0.]]),
+                                        coodarray.s)
+        _, _, disparray = self.drift_transfer_array(-self._ds, coodarray, None, disparray)
         return disparray.vector, disparray.s
+
+    @staticmethod
+    def _additive_dispersion(tmat: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Additive dispersion vector of a transfer matrix: its delta column with the trivial delta entry set to zero.
+
+        Args:
+            tmat npt.NDArray[np.floating]: 6x6 transfer matrix.
+
+        Returns:
+            npt.NDArray[np.floating]: Additive dispersion vector of shape (6,).
+        '''
+        disp = tmat[:, 5].copy()
+        disp[5] = 0.
+        return disp
+
+    @staticmethod
+    def _additive_dispersion_array(tmat: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Additive dispersion array of transfer matrices.
+
+        Args:
+            tmat npt.NDArray[np.floating]: Transfer matrices of shape (N, 6, 6).
+
+        Returns:
+            npt.NDArray[np.floating]: Additive dispersion array of shape (6, N).
+        '''
+        disp = tmat[:, :, 5].T.copy()
+        disp[5, :] = 0.
+        return disp
+
+    @staticmethod
+    def _propagate_dispersion_vector(tmat: npt.NDArray[np.floating], vec: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Propagate a dispersion vector: tmat[:, :5] @ vec[:5] + additive dispersion. The delta entry stays zero.
+        '''
+        out = tmat[:, :5] @ vec[:5] + tmat[:, 5]
+        out[5] = 0.
+        return out
+
+    @staticmethod
+    def _propagate_dispersion_array(tmat: npt.NDArray[np.floating], vec: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Propagate dispersion vectors with per-point transfer matrices.
+
+        Args:
+            tmat npt.NDArray[np.floating]: Transfer matrices of shape (N, 6, 6).
+            vec npt.NDArray[np.floating]: Dispersion vector of shape (6,) or array of shape (6, N).
+
+        Returns:
+            npt.NDArray[np.floating]: Dispersion array of shape (6, N); the delta row stays zero.
+        '''
+        if vec.ndim == 1:
+            out = np.einsum('nij,j->in', tmat[:, :, :5], vec[:5]) + tmat[:, :, 5].T
+        else:
+            out = np.einsum('nij,jn->in', tmat[:, :, :5], vec[:5, :]) + tmat[:, :, 5].T
+        out[5, :] = 0.
+        return out
 
     @classmethod
     def drift_transfer(cls, length: float, cood0: Coordinate = None, evlp0: Envelope = None, disp0: Dispersion = None) \
@@ -407,30 +481,30 @@ class Element(ElementABC, Object):
             evlp = evlp0.copy() if evlp0 is not None else None
             disp = disp0.copy() if disp0 is not None else None
             return cood, evlp, disp
-        tmat = np.eye(4)
-        tmat[0, 1] = length
-        tmat[2, 3] = length
+        vec0 = cood0.vector if cood0 is not None else np.zeros(6)
+        jac = drift_jacobian(length, vec0)
         if cood0 is None:
             cood1 = None
         else:
-            cood1vec = np.dot(tmat, cood0.vector)
-            cood1 = Coordinate(cood1vec, cood0.s, cood0.z, cood0.delta)
+            cood1 = Coordinate(drift_map(length, vec0), cood0.s)
         if evlp0 is None:
             evlp1 = None
         else:
+            tmat = jac[:4, :4]
+            leff = length
             cov = tmat @ evlp0.cov @ tmat.T
-            M = np.array([[1., length], [0., 1.]])
-            M_ = np.array([[1., -length], [0., 1.]])
+            M = np.array([[1., leff], [0., 1.]])
+            M_ = np.array([[1., -leff], [0., 1.]])
             T = M @ evlp0.T @ M_
-            dpsix = np.arctan2(length, evlp0.bu-evlp0.au*length)
-            dpsiy = np.arctan2(length, evlp0.bv-evlp0.av*length)
+            dpsix = np.arctan2(leff, evlp0.bu-evlp0.au*leff)
+            dpsiy = np.arctan2(leff, evlp0.bv-evlp0.av*leff)
             psix = evlp0.psix + dpsix
             psiy = evlp0.psiy + dpsiy
             evlp1 = Envelope(cov, evlp0.s, T, psix, psiy)
         if disp0 is None:
             disp1 = None
         else:
-            disp1 = Dispersion(tmat @ disp0.vector, disp0.s)
+            disp1 = Dispersion(cls._propagate_dispersion_vector(jac, disp0.vector), disp0.s)
         return cood1, evlp1, disp1
 
     @classmethod
@@ -453,30 +527,34 @@ class Element(ElementABC, Object):
         '''
         if length == 0.:
             return cood0, evlp0, disp0
-        tmat = np.eye(4)
-        tmat[0, 1] = length
-        tmat[2, 3] = length
+        n = len(evlp0.s) if evlp0 is not None else (len(disp0.s) if disp0 is not None else len(cood0.s))
+        vecs = cood0.vector if cood0 is not None else np.zeros((6, n))
+        jac = drift_jacobian(length, vecs)  # (N, 6, 6)
         if cood0 is None:
             cood1 = None
         else:
-            coodvec = np.matmul(tmat, cood0.vector)
-            cood1 = CoordinateArray(coodvec, cood0.s, cood0.z, cood0.delta)
+            cood1 = CoordinateArray(drift_map(length, vecs), cood0.s)
         if evlp0 is None:
             evlp1 = None
         else:
-            cov = np.einsum('ij,njk,kl->nil', tmat, evlp0.cov, tmat.T)
-            M = np.array([[1., length], [0., 1.]])
-            M_ = np.array([[1., -length], [0., 1.]])
-            T = np.einsum('ij,njk,kl->nil', M, evlp0.T, M_)
-            dpsix = np.arctan2(length, evlp0.bu+evlp0.au*length)
-            dpsiy = np.arctan2(length, evlp0.bv+evlp0.av*length)
+            tmat = jac[:, :4, :4]
+            leff = length
+            cov = np.einsum('nij,njk,nlk->nil', tmat, evlp0.cov, tmat)
+            M = np.zeros((n, 2, 2))
+            M[:, 0, 0] = M[:, 1, 1] = 1.
+            M[:, 0, 1] = leff
+            M_ = M.copy()
+            M_[:, 0, 1] = -leff
+            T = np.einsum('nij,njk,nkl->nil', M, evlp0.T, M_)
+            dpsix = np.arctan2(leff, evlp0.bu-evlp0.au*leff)
+            dpsiy = np.arctan2(leff, evlp0.bv-evlp0.av*leff)
             psix = evlp0.psix + dpsix
             psiy = evlp0.psiy + dpsiy
             evlp1 = EnvelopeArray(cov, evlp0.s, T, psix, psiy)
         if disp0 is None:
             disp1 = None
         else:
-            dispvec = np.matmul(tmat, disp0.vector)
+            dispvec = cls._propagate_dispersion_array(jac, disp0.vector)
             disp1 = DispersionArray(dispvec, disp0.s)
         return cood1, evlp1, disp1
 
@@ -506,19 +584,70 @@ class Element(ElementABC, Object):
                 cood, evlp, disp = elem.transfer(cood, evlp, disp, ds, method)
             cood1, evlp1, disp1 = cood, evlp, disp
         else:
-            tmat = self.transfer_matrix(cood, ds, method)
-            cood1vec = np.dot(tmat, cood.vector)
-            cood1 = Coordinate(cood1vec, cood.s + self._length, cood.z, cood.delta)
-            evlp1 = evlp
-            if evlp1 is not None:
-                evlp1.transfer(tmat, self._length)
-            disp1 = disp
-            if disp1 is not None:
-                disp1vec = np.dot(tmat, disp1.vector) + self.dispersion(cood, ds, method)
-                disp1 = Dispersion(disp1vec, disp1.s + self._length)
+            cood1, evlp1, disp1 = self._propagate_leaf(cood, evlp, disp, ds, method)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
+        return cood1, evlp1, disp1
+
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of an element without sub-elements, in the element frame (no alignment offsets).
+        Subclasses implement it; the transfer matrix at vec0 is the Jacobian of this map.
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m] for integration.
+            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vector at the end of the element.
+        '''
+        raise NotImplementedError('map_vector method not implemented in the base class.')
+
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
+                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array along an element without sub-elements, in the element frame (no alignment offsets).
+
+        Args:
+            vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
+            ds float: Maximum step size [m].
+            endpoint bool: If True, include the endpoint.
+            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
+
+        Returns:
+            npt.NDArray[np.floating]: Canonical vectors with shape (6, N) on the grid of s_array(ds, endpoint).
+        '''
+        raise NotImplementedError('map_vector_array method not implemented in the base class.')
+
+    def _propagate_leaf(self, cood: Coordinate, evlp: Envelope | None, disp: Dispersion | None, ds: float, method: str) \
+        -> Tuple[Coordinate, Envelope, Dispersion]:
+        '''
+        Propagate coordinate, envelope, and dispersion through an element without sub-elements (no alignment offsets).
+        '''
+        tmat = self.transfer_matrix(cood, ds, method)
+        cood1 = Coordinate(self.map_vector(cood.vector, ds, method), cood.s + self._length)
+        evlp1 = evlp
+        if evlp1 is not None:
+            evlp1.transfer(tmat[:4, :4], self._length)
+        disp1 = disp
+        if disp1 is not None:
+            disp1 = Dispersion(self._propagate_dispersion_vector(tmat, disp1.vector), disp1.s + self._length)
+        return cood1, evlp1, disp1
+
+    def _propagate_leaf_array(self, cood: Coordinate, evlp: Envelope | None, disp: Dispersion | None,
+                              ds: float, endpoint: bool, method: str) \
+        -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
+        '''
+        Propagate arrays through an element without sub-elements (no alignment offsets).
+        '''
+        tmat, s = self.transfer_matrix_array(cood, ds, endpoint, method)
+        cood1 = CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint, method), s + cood.s)
+        evlp1 = EnvelopeArray.transport(evlp, tmat[:, :4, :4], s) if evlp is not None else None
+        disp1 = None
+        if disp is not None:
+            disp1 = DispersionArray(self._propagate_dispersion_array(tmat, disp.vector), s + disp.s)
         return cood1, evlp1, disp1
 
     def transfer_array(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
@@ -570,26 +699,14 @@ class Element(ElementABC, Object):
                             raise ValueError(f'transfer_array: shape mismatch name={elem.name}, len(disp)={disp1.vector.shape[1]}, len(s)={disp1.s.shape[0]}')
                 cood, evlp, disp = elem.transfer(cood, evlp, disp, ds, method)
             if endpoint:
-                cood1.append(CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s]), np.array([cood.z]), np.array([cood.delta])))
+                cood1.append(CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s])))
                 if evlp is not None:
                     evlp1.append(EnvelopeArray(evlp.cov[np.newaxis, :, :], np.array([evlp.s]), evlp.T[np.newaxis, :, :],
                                                np.array([evlp.psix]), np.array([evlp.psiy])))
                 if disp is not None:
                     disp1.append(DispersionArray(disp.vector[:, np.newaxis], np.array([disp.s])))
         else:
-            tmat, s = self.transfer_matrix_array(cood, ds, endpoint, method)
-            coodvec = np.matmul(tmat, cood.vector).T
-            cood1 = CoordinateArray(coodvec, s + cood.s, np.full_like(s, cood.z), np.full_like(s, cood.delta))
-            if evlp is not None:
-                evlp1 = EnvelopeArray.transport(evlp, tmat, s)
-            else:
-                evlp1 = None
-            if disp is not None:
-                disp_add, _ = self.dispersion_array(cood, ds, endpoint, method)
-                dispvec = np.matmul(tmat, disp.vector).T + disp_add
-                disp1 = DispersionArray(dispvec, s + disp.s)
-            else:
-                disp1 = None
+            cood1, evlp1, disp1 = self._propagate_leaf_array(cood, evlp, disp, ds, endpoint, method)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
@@ -683,7 +800,7 @@ class Element(ElementABC, Object):
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}') (not used in the base class).
 
         Returns:
-            npt.NDArray[np.floating]: 4x4 transfer matrix from s to the end of the element.
+            npt.NDArray[np.floating]: 6x6 transfer matrix from s to the end of the element.
         '''
         if s < 0. or s > self._length:
             raise ValueError(f'Longitudinal position out of range. s={s}, length={self._length}')
@@ -740,19 +857,7 @@ class Element(ElementABC, Object):
             cood1, evlp1, disp1 = cood, evlp, disp
         else:
             elem = self.partial_element_from_s(s)
-            tmat = elem.transfer_matrix(cood, ds, method)
-            coodvec = np.dot(tmat, cood.vector)
-            cood1 = Coordinate(coodvec, cood.s + self._length - s, cood.z, cood.delta)
-            if evlp is not None:
-                evlp1 = evlp
-                evlp1.transfer(tmat, self._length - s)
-            else:
-                evlp1 = None
-            if disp is not None:
-                dispvec = np.dot(tmat, disp.vector) + elem.dispersion(cood, ds, method)
-                disp1 = Dispersion(dispvec, disp.s + self._length - s)
-            else:
-                disp1 = None
+            cood1, evlp1, disp1 = elem._propagate_leaf(cood, evlp, disp, ds, method)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
@@ -799,16 +904,14 @@ class Element(ElementABC, Object):
                         disp1.append(disparray)
                 s0 += elem._length
             if cood1 is None:
-                cood1 = CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s]),
-                                        np.array([cood.z]), np.array([cood.delta]))
+                cood1 = CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s]))
                 if evlp is not None:
                     evlp1 = EnvelopeArray(evlp.cov[np.newaxis, :, :], np.array([evlp.s]), evlp.T[np.newaxis, :, :],
                                           np.array([evlp.psix]), np.array([evlp.psiy]))
                 if disp is not None:
                     disp1 = DispersionArray(disp.vector[:, np.newaxis], np.array([disp.s]))
             elif endpoint:
-                cood1.append(CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s]),
-                                             np.array([cood.z]), np.array([cood.delta])))
+                cood1.append(CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s])))
                 if evlp is not None:
                     evlp1.append(EnvelopeArray(evlp.cov[np.newaxis, :, :], np.array([evlp.s]), evlp.T[np.newaxis, :, :],
                                                np.array([evlp.psix]), np.array([evlp.psiy])))
@@ -816,19 +919,7 @@ class Element(ElementABC, Object):
                     disp1.append(DispersionArray(disp.vector[:, np.newaxis], np.array([disp.s])))
         else:
             elem = self.partial_element_from_s(s)
-            tmat, s = elem.transfer_matrix_array(cood, ds, endpoint, method)
-            coodvec = np.matmul(tmat, cood.vector).T
-            cood1 = CoordinateArray(coodvec, s + cood.s, np.full_like(s, cood.z), np.full_like(s, cood.delta))
-            if evlp is not None:
-                evlp1 = EnvelopeArray.transport(evlp, tmat, s)
-            else:
-                evlp1 = None
-            if disp is not None:
-                disp_add, _ = elem.dispersion_array(cood, ds, endpoint, method)
-                dispvec = np.matmul(tmat, disp.vector).T + disp_add
-                disp1 = DispersionArray(dispvec, s + disp.s)
-            else:
-                disp1 = None
+            cood1, evlp1, disp1 = elem._propagate_leaf_array(cood, evlp, disp, ds, endpoint, method)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
