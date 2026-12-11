@@ -9,6 +9,14 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Removed
+
+- `.github/copilot-instructions.md`, superseded by `AGENTS.md`.
+
+### Documentation
+
+- Document the branch workflow (topic branches squash-merged to `devel`, `main` fast-forwarded from `devel`) in `AGENTS.md`.
+
 ## [0.3.3] - 2026-12-11
 
 ### Changed
