@@ -56,11 +56,10 @@ public:
      * @param tilt Tilt angle
      * @param info Additional info string
      */
-    NonlinearMultipole(const std::string& name, const double length,
-        const double kick_x=0.0, const double kick_y=0.0,
-        double dx = 0.0, double dy = 0.0, double ds = 0.0,
-        double tilt = 0.0, const std::string& info = "") :
-        Element(name, length, 0.0, dx, dy, ds, tilt, info) {
+    NonlinearMultipole(const std::string &name, const double length, const double kick_x = 0.0,
+                       const double kick_y = 0.0, double dx = 0.0, double dy = 0.0, double ds = 0.0, double tilt = 0.0,
+                       const std::string &info = "")
+        : Element(name, length, 0.0, dx, dy, ds, tilt, info) {
         set_steering(kick_x, kick_y);
     }
     /**
@@ -72,51 +71,66 @@ public:
      * @brief Get the steering dipole strength in x direction.
      * @return double Steering dipole strength in x direction (1/m)
      */
-    double k0x() const { return k0x_; }
+    double k0x() const {
+        return k0x_;
+    }
     /**
      * @brief Get the steering dipole strength in y direction.
      * @return double Steering dipole strength in y direction (1/m)
      */
-    double k0y() const { return k0y_; }
+    double k0y() const {
+        return k0y_;
+    }
     /**
      * @brief Get the steering kick angle in x direction.
      * @return double Steering kick in x direction (radians)
      */
-    double kick_x() const { return -k0x_ * length_; }
+    double kick_x() const {
+        return -k0x_ * length_;
+    }
     /**
      * @brief Get the steering kick angle in y direction.
      * @return double Steering kick in y direction (radians)
      */
-    double kick_y() const { return -k0y_ * length_; }
+    double kick_y() const {
+        return -k0y_ * length_;
+    }
 
     /**
      * @brief Set the steering dipole strength in x direction.
      * @param k0x Steering dipole strength in x direction (1/m)
      */
-    void k0x(const double k0x) { k0x_ = k0x; }
+    void k0x(const double k0x) {
+        k0x_ = k0x;
+    }
     /**
      * @brief Set the steering dipole strength in y direction.
      * @param k0y Steering dipole strength in y direction (1/m)
      */
-    void k0y(const double k0y) { k0y_ = k0y; }
+    void k0y(const double k0y) {
+        k0y_ = k0y;
+    }
     /**
      * @brief Set the steering kick angle in x direction.
      * @param kick_x Steering kick in x direction (radians)
      */
-    void kick_x(const double kick_x) { k0x_ = -kick_x / length_; }
+    void kick_x(const double kick_x) {
+        k0x_ = -kick_x / length_;
+    }
     /**
      * @brief Set the steering kick angle in y direction.
      * @param kick_y Steering kick in y direction (radians)
      */
-    void kick_y(const double kick_y) { k0y_ = -kick_y / length_; }
+    void kick_y(const double kick_y) {
+        k0y_ = -kick_y / length_;
+    }
 
     /**
      * @brief Set the steering kick angles if provided.
      * @param kick_x Steering kick in x direction or std::nullopt to leave unchanged
      * @param kick_y Steering kick in y direction or std::nullopt to leave unchanged
      */
-    void set_steering(const std::optional<double> &kick_x,
-        const std::optional<double> &kick_y) {
+    void set_steering(const std::optional<double> &kick_x, const std::optional<double> &kick_y) {
         if (kick_x) {
             k0x_ = -(*kick_x) / length_;
         }
@@ -127,8 +141,7 @@ public:
 
     // Calculate dipole and quadrupole field strengths at given coordinate.
     // (dpx + j dpy = - k0 - k1 (x - j y) per unit length; no delta dependence)
-    virtual std::tuple<std::complex<double>, std::complex<double>>
-    get_k(const Coordinate &cood) const {
+    virtual std::tuple<std::complex<double>, std::complex<double>> get_k(const Coordinate &cood) const {
         (void)cood; // suppress unused parameter warning
         throw std::runtime_error("get_k() not implemented for base NonlinearMultipole class");
     }
@@ -198,9 +211,9 @@ public:
     /// @param ds Maximum step size [m].
     /// @param method Integration method.
     /// @return 6x6 transfer matrix.
-    egret::Matrix6d transfer_matrix(
-        const std::optional<Coordinate> &cood0 = std::nullopt, double ds=0.1,
-        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
+                                    const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /// @brief Transfer matrix array along the element in the element frame.
     /// @param cood0 Initial coordinate (zero if omitted).
@@ -209,17 +222,18 @@ public:
     /// @param method Integration method.
     /// @return Transfer matrices and positions.
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt,
-        double ds=0.1, bool endpoint = false,
-        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1, bool endpoint = false,
+                          const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /// @brief Canonical map in the element frame.
     /// @param vec0 Initial canonical vector.
     /// @param ds Maximum step size [m].
     /// @param method Integration method.
     /// @return Final canonical vector.
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds=0.1,
-        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
+                               const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /// @brief Canonical map array along the element in the element frame.
     /// @param vec0 Initial canonical vector.
@@ -227,14 +241,17 @@ public:
     /// @param endpoint Include the endpoint if true.
     /// @param method Integration method.
     /// @return Canonical vectors with shape (6, N).
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds=0.1, bool endpoint=true,
-        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true,
+                                      const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Clone the NonlinearMultipole object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned NonlinearMultipole object
      */
-    std::shared_ptr<Element> clone() const noexcept override { return std::make_shared<NonlinearMultipole>(*this); }
+    std::shared_ptr<Element> clone() const noexcept override {
+        return std::make_shared<NonlinearMultipole>(*this);
+    }
 
     /**
      * @brief Calculate radiation integrals contribution through the nonlinear multipole element.
@@ -247,12 +264,12 @@ public:
      *         Radiation integrals (I1, I2, I3, I4, I5, I6)
      */
     std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
-        double ds=0.1, const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override{
-        (void)cood0; // unused parameter
-        (void)evlp0; // unused parameter
-        (void)disp0; // unused parameter
-        (void)ds; // unused parameter
+    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
+                        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override {
+        (void)cood0;  // unused parameter
+        (void)evlp0;  // unused parameter
+        (void)disp0;  // unused parameter
+        (void)ds;     // unused parameter
         (void)method; // unused parameter
         return std::make_tuple(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }

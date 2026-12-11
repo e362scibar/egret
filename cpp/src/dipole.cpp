@@ -46,18 +46,14 @@
  * @param info Additional information string
  * @throws std::invalid_argument if angle is zero.
  */
-egret::Dipole::Dipole(const std::string &name, const double length, const double angle,
-    const double k1, const double e1, const double e2,
-    const double h1, const double h2,
-    const double dx, const double dy, const double ds,
-    const double tilt, const std::string &info) noexcept(false) :
-    Element(name, length, angle, dx, dy, ds, tilt, info),
-    k1_(k1), e1_(e1), e2_(e2), h1_(h1), h2_(h2) {
+egret::Dipole::Dipole(const std::string &name, const double length, const double angle, const double k1,
+                      const double e1, const double e2, const double h1, const double h2, const double dx,
+                      const double dy, const double ds, const double tilt, const std::string &info) noexcept(false)
+    : Element(name, length, angle, dx, dy, ds, tilt, info), k1_(k1), e1_(e1), e2_(e2), h1_(h1), h2_(h2) {
     if (angle == 0.0) {
         throw std::invalid_argument("Angle is zero.");
     }
 }
-
 
 std::pair<egret::util::PlaneStrength, egret::util::PlaneStrength>
 egret::Dipole::plane_strengths(const double delta) const noexcept {
@@ -72,13 +68,13 @@ egret::Dipole::plane_strengths(const double delta) const noexcept {
 }
 
 egret::util::LinearMagnetMap egret::Dipole::magnet_map(const egret::Vector6d &vec0,
-    const Eigen::ArrayXd &s) const noexcept {
+                                                       const Eigen::ArrayXd &s) const noexcept {
     const auto [strength_x, strength_y] = plane_strengths(vec0(egret::IDX_DELTA));
     return util::linear_magnet_map(vec0, s, strength_x, strength_y, 0.0);
 }
 
 egret::Matrix6d egret::Dipole::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                               const IntegrationMethod method) const noexcept(false) {
     (void)ds;
     (void)method;
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
@@ -87,7 +83,7 @@ egret::Matrix6d egret::Dipole::transfer_matrix(const std::optional<Coordinate> &
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Dipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                                     const IntegrationMethod method) const noexcept(false) {
     (void)method;
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
@@ -95,14 +91,14 @@ egret::Dipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, con
 }
 
 egret::Vector6d egret::Dipole::map_vector(const egret::Vector6d &vec0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                          const IntegrationMethod method) const noexcept(false) {
     (void)ds;
     (void)method;
     return magnet_map(vec0, Eigen::ArrayXd::Constant(1, length_)).vectors.col(0);
 }
 
 egret::Matrix6Xd egret::Dipole::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                                                 const IntegrationMethod method) const noexcept(false) {
     (void)method;
     return magnet_map(vec0, Element::s_array(ds, endpoint)).vectors;
 }
@@ -119,8 +115,8 @@ std::shared_ptr<egret::Element> egret::Dipole::partial_element_from_s(const doub
     }
     const double length = length_ - s;
     const double angle = (length_ == 0.0) ? angle_ : angle_ * length / length_;
-    return std::make_shared<Dipole>(name() + "_part_from_" + std::to_string(s),
-        length, angle, k1_, e1_, e2_, h1_, h2_, dx_, dy_, ds_ + s, tilt_, info_);
+    return std::make_shared<Dipole>(name() + "_part_from_" + std::to_string(s), length, angle, k1_, e1_, e2_, h1_, h2_,
+                                    dx_, dy_, ds_ + s, tilt_, info_);
 }
 
 /**
@@ -133,13 +129,11 @@ std::shared_ptr<egret::Element> egret::Dipole::partial_element_from_s(const doub
  * @return std::tuple<double, double, double, double, double, double> Tuple of radiation integrals I2, I4, I5u, I5v, I4u, I4v
  */
 std::tuple<double, double, double, double, double, double>
-egret::Dipole::radiation_integrals(const Coordinate &cood0, const Envelope &evlp0,
-    const Dispersion &disp0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+egret::Dipole::radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
+                                   const double ds, const IntegrationMethod method) const noexcept(false) {
     (void)method; // unused parameter
     const double kappa = angle_ / length_;
-    const auto &[cood_array, evlp_array, disp_array] =
-        transfer_array(cood0, evlp0, disp0, ds, true, method);
+    const auto &[cood_array, evlp_array, disp_array] = transfer_array(cood0, evlp0, disp0, ds, true, method);
     const size_t n = evlp_array->size();
     Eigen::Matrix<double, 4, Eigen::Dynamic> dispuv(4, n);
     for (const size_t i : std::views::iota(0u, n)) {
@@ -161,18 +155,16 @@ egret::Dipole::radiation_integrals(const Coordinate &cood0, const Envelope &evlp
     const auto av_array = evlp_array->av_array(); // ArrayXd
     const auto gv_array = evlp_array->gv_array(); // ArrayXd
     const double I2 = length_ * kappa2;
-    const double I4 = simpson_integration(
-        eta_x_array * kappa * (kappa2 + 2.0 * k1_), dz);
-    const double I4u = simpson_integration(
-        tau_array * eta_u_array * kappa * (kappa2 + 2.0 * k1_), dz);
+    const double I4 = simpson_integration(eta_x_array * kappa * (kappa2 + 2.0 * k1_), dz);
+    const double I4u = simpson_integration(tau_array * eta_u_array * kappa * (kappa2 + 2.0 * k1_), dz);
     const double I4v = I4 - I4u;
-    const double I5u = simpson_integration(kappa3 *
-        ( bu_array * etap_u_array * etap_u_array
-        + 2.0 * au_array * eta_u_array * etap_u_array
-        + gu_array * eta_u_array * eta_u_array), dz);
-    const double I5v = simpson_integration(kappa3 *
-        ( bv_array * etap_v_array * etap_v_array
-        + 2.0 * av_array * eta_v_array * etap_v_array
-        + gv_array * eta_v_array * eta_v_array), dz);
+    const double I5u = simpson_integration(kappa3 * (bu_array * etap_u_array * etap_u_array +
+                                                     2.0 * au_array * eta_u_array * etap_u_array +
+                                                     gu_array * eta_u_array * eta_u_array),
+                                           dz);
+    const double I5v = simpson_integration(kappa3 * (bv_array * etap_v_array * etap_v_array +
+                                                     2.0 * av_array * eta_v_array * etap_v_array +
+                                                     gv_array * eta_v_array * eta_v_array),
+                                           dz);
     return std::make_tuple(I2, I4, I5u, I5v, I4u, I4v);
 }

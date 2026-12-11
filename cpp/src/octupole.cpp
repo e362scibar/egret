@@ -32,19 +32,18 @@
  * @param cood Particle coordinate
  * @return std::tuple<std::complex<double>, std::complex<double>> Dipole and quadrupole field strengths
  */
-std::tuple<std::complex<double>, std::complex<double>>
-egret::Octupole::get_k(const Coordinate &cood) const noexcept {
+std::tuple<std::complex<double>, std::complex<double>> egret::Octupole::get_k(const Coordinate &cood) const noexcept {
     const double x = cood.x();
     const double y = cood.y();
     // Octupole contributions
     const double k3 = k3_;
-    const double k0x_oct = k3 * (x*x*x/6.0 - 0.5*x*y*y);
-    const double k0y_oct = k3 * (y*y*y/6.0 - 0.5*x*x*y);
+    const double k0x_oct = k3 * (x * x * x / 6.0 - 0.5 * x * y * y);
+    const double k0y_oct = k3 * (y * y * y / 6.0 - 0.5 * x * x * y);
     const std::complex<double> k0_oct(k0x_oct, k0y_oct);
-    const std::complex<double> k1_oct = k3 * std::complex<double>(0.5 * (x*x - y*y), -x*y);
+    const std::complex<double> k1_oct = k3 * std::complex<double>(0.5 * (x * x - y * y), -x * y);
     // Quadrupole contributions
     const double k1amp = k1_;
-    const std::complex<double> k1_quad = k1amp * std::exp(std::complex<double>(0.0, 2.0*tilt_quad_));
+    const std::complex<double> k1_quad = k1amp * std::exp(std::complex<double>(0.0, 2.0 * tilt_quad_));
     const std::complex<double> k0_quad = k1_quad * std::conj(std::complex<double>(x, y));
     // Steering dipole contributions
     const double k0x_str = k0x_;

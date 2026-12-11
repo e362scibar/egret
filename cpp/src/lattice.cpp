@@ -37,15 +37,12 @@
  * @param tilt Tilt angle
  * @param info Additional info string
  */
-egret::Lattice::Lattice(const std::string &name,
-    const std::vector<std::shared_ptr<Element>> &elements,
-    const double dx, const double dy, const double ds,
-    const double tilt, const std::string &info) noexcept(false) :
-    Element(name, Lattice::length(elements), Lattice::angle(elements),
-        dx, dy, ds, tilt, info) {
+egret::Lattice::Lattice(const std::string &name, const std::vector<std::shared_ptr<Element>> &elements, const double dx,
+                        const double dy, const double ds, const double tilt, const std::string &info) noexcept(false)
+    : Element(name, Lattice::length(elements), Lattice::angle(elements), dx, dy, ds, tilt, info) {
     elements_ = std::vector<std::shared_ptr<Element>>(); // std::optional<std::vector<std::shared_ptr<Element>>>
     // Deep-copy incoming elements by calling their polymorphic clone()
-    for (const auto &elem: elements) {
+    for (const auto &elem : elements) {
         elements_->push_back(elem->clone());
     }
 }
@@ -66,7 +63,7 @@ std::shared_ptr<egret::Element> egret::Lattice::clone() const noexcept(false) {
  */
 double egret::Lattice::length(const std::vector<std::shared_ptr<Element>> &elements) noexcept {
     double length = 0.0;
-    for (const auto &elem: elements) {
+    for (const auto &elem : elements) {
         length += elem->length();
     }
     return length;
@@ -79,7 +76,7 @@ double egret::Lattice::length(const std::vector<std::shared_ptr<Element>> &eleme
  */
 double egret::Lattice::angle(const std::vector<std::shared_ptr<Element>> &elements) noexcept {
     double angle = 0.0;
-    for (const auto &elem: elements) {
+    for (const auto &elem : elements) {
         angle += elem->angle();
     }
     return angle;

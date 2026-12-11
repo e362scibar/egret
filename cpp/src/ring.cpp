@@ -32,7 +32,8 @@
 
 namespace {
     // Coordinate with zero transverse part and the given relative momentum deviation
-    egret::Coordinate coordinate_at_delta(const double delta, const Eigen::Vector4d &transverse = Eigen::Vector4d::Zero()) {
+    egret::Coordinate coordinate_at_delta(const double delta,
+                                          const Eigen::Vector4d &transverse = Eigen::Vector4d::Zero()) {
         egret::Vector6d vec = egret::Vector6d::Zero();
         vec.head<4>() = transverse;
         vec(egret::IDX_DELTA) = delta;
@@ -52,13 +53,12 @@ size_t egret::Ring::max_iter_cod = 1000;
  * @param energy Beam energy
  * @param info Additional info string
  */
-egret::Ring::Ring(const std::string &name,
-    const std::vector<std::shared_ptr<Element>> &elements,
-    const double energy, const std::string &info) noexcept(false) :
-    Element(name, Lattice::length(elements), Lattice::angle(elements), 0.0, 0.0, 0.0, 0.0, info),
-    energy_(energy), tune_x_(0.0), tune_y_(0.0), cood0_(), evlp0_(), disp0_() {
+egret::Ring::Ring(const std::string &name, const std::vector<std::shared_ptr<Element>> &elements, const double energy,
+                  const std::string &info) noexcept(false)
+    : Element(name, Lattice::length(elements), Lattice::angle(elements), 0.0, 0.0, 0.0, 0.0, info), energy_(energy),
+      tune_x_(0.0), tune_y_(0.0), cood0_(), evlp0_(), disp0_() {
     elements_ = std::vector<std::shared_ptr<Element>>(); // std::optional<std::vector<std::shared_ptr<Element>>>
-    for (const auto &elem: elements) {
+    for (const auto &elem : elements) {
         // Deep-copy each element to preserve dynamic type
         elements_->push_back(elem->clone());
     }
@@ -92,8 +92,7 @@ std::shared_ptr<egret::Element> egret::Ring::clone() const noexcept(false) {
  * @param method Integration method
  * @return bool True if the update was successful, false otherwise
  */
-bool egret::Ring::update(const double delta, const double ds,
-    const IntegrationMethod method) noexcept(false) {
+bool egret::Ring::update(const double delta, const double ds, const IntegrationMethod method) noexcept(false) {
     // find closed orbit
     bool converged = false;
     try {
@@ -115,45 +114,45 @@ bool egret::Ring::update(const double delta, const double ds,
     disp0.head<4>() = (Eigen::Matrix4d::Identity() - M).partialPivLu().solve(disp.head<4>());
     disp0_ = Dispersion(disp0, 0.0);
     // Initial betatron function
-    const auto Mxx = M.block<2,2>(0,0); // Matrix2d
-    const auto Mxy = M.block<2,2>(0,2); // Matrix2d
-    const auto Myx = M.block<2,2>(2,0); // Matrix2d
-    const auto Myy = M.block<2,2>(2,2); // Matrix2d
+    const auto Mxx = M.block<2, 2>(0, 0);      // Matrix2d
+    const auto Mxy = M.block<2, 2>(0, 2);      // Matrix2d
+    const auto Myx = M.block<2, 2>(2, 0);      // Matrix2d
+    const auto Myy = M.block<2, 2>(2, 2);      // Matrix2d
     const auto Mxy_s = Envelope::adjoint(Mxy); // Matrix2d
     const double diff_trace_M = Mxx.trace() - Myy.trace();
     const double chi = 1.0 + 4.0 * (Myx + Mxy_s).determinant() / (diff_trace_M * diff_trace_M);
     const double sqrtchi = std::sqrt(std::abs(chi));
     const double tau = std::sqrt(0.5 * (1.0 + 1.0 / sqrtchi));
     const auto T = -(Myx + Mxy_s) / (sqrtchi * tau * diff_trace_M); // Matrix2d
-    const auto T_s = Envelope::adjoint(T); // Matrix2d
-    const auto U = sqrtchi * (tau*tau * Mxx - T_s * Myy * T); // Matrix2d
-    const auto V = sqrtchi * (tau*tau * Myy - T * Mxx * T_s); // Matrix2d
+    const auto T_s = Envelope::adjoint(T);                          // Matrix2d
+    const auto U = sqrtchi * (tau * tau * Mxx - T_s * Myy * T);     // Matrix2d
+    const auto V = sqrtchi * (tau * tau * Myy - T * Mxx * T_s);     // Matrix2d
     const double cos_u = 0.5 * U.trace();
-    const double sin_u = (std::signbit(U(0,1)-U(1,0)) ? -1.0 : 1.0) *
-        std::sqrt((U - cos_u * Eigen::Matrix2d::Identity()).determinant());
+    const double sin_u = (std::signbit(U(0, 1) - U(1, 0)) ? -1.0 : 1.0) *
+                         std::sqrt((U - cos_u * Eigen::Matrix2d::Identity()).determinant());
     const double cos_v = 0.5 * V.trace();
-    const double sin_v = (std::signbit(V(0,1)-V(1,0)) ? -1.0 : 1.0) *
-        std::sqrt((V - cos_v * Eigen::Matrix2d::Identity()).determinant());
+    const double sin_v = (std::signbit(V(0, 1) - V(1, 0)) ? -1.0 : 1.0) *
+                         std::sqrt((V - cos_v * Eigen::Matrix2d::Identity()).determinant());
     const double mu_u = std::atan2(sin_u, cos_u);
     const double mu_v = std::atan2(sin_v, cos_v);
-    const double beta_u = U(0,1) / sin_u;
-    const double alpha_u = (U(0,0) - U(1,1)) * 0.5 / sin_u;
-    const double gamma_u = -U(1,0) / sin_u;
-    const double beta_v = V(0,1) / sin_v;
-    const double alpha_v = (V(0,0) - V(1,1)) * 0.5 / sin_v;
-    const double gamma_v = -V(1,0) / sin_v;
+    const double beta_u = U(0, 1) / sin_u;
+    const double alpha_u = (U(0, 0) - U(1, 1)) * 0.5 / sin_u;
+    const double gamma_u = -U(1, 0) / sin_u;
+    const double beta_v = V(0, 1) / sin_v;
+    const double alpha_v = (V(0, 0) - V(1, 1)) * 0.5 / sin_v;
+    const double gamma_v = -V(1, 0) / sin_v;
     Eigen::Matrix4d Tmat_inv;
-    Tmat_inv.block<2,2>(0,0) = tau * Eigen::Matrix2d::Identity();
-    Tmat_inv.block<2,2>(0,2) = T_s;
-    Tmat_inv.block<2,2>(2,0) = -T;
-    Tmat_inv.block<2,2>(2,2) = tau * Eigen::Matrix2d::Identity();
+    Tmat_inv.block<2, 2>(0, 0) = tau * Eigen::Matrix2d::Identity();
+    Tmat_inv.block<2, 2>(0, 2) = T_s;
+    Tmat_inv.block<2, 2>(2, 0) = -T;
+    Tmat_inv.block<2, 2>(2, 2) = tau * Eigen::Matrix2d::Identity();
     Eigen::Matrix2d Su;
     Su << beta_u, -alpha_u, -alpha_u, gamma_u;
     Eigen::Matrix2d Sv;
     Sv << beta_v, -alpha_v, -alpha_v, gamma_v;
     Eigen::Matrix4d SSuv = Eigen::Matrix4d::Zero();
-    SSuv.block<2,2>(0,0) = Su;
-    SSuv.block<2,2>(2,2) = Sv;
+    SSuv.block<2, 2>(0, 0) = Su;
+    SSuv.block<2, 2>(2, 2) = Sv;
     const Eigen::Matrix4d SSxy = Tmat_inv * SSuv * Tmat_inv.transpose();
     evlp0_ = Envelope(SSxy, 0.0, T);
     tune_x_ = mu_u / (2.0 * M_PI);
@@ -188,14 +187,15 @@ namespace {
         for (size_t i = 0; i < ::DIM; ++i) {
             x(i) = gsl_vector_get(v, i);
         }
-        const std::tuple<const egret::Ring*, double, double, IntegrationMethod> *eval_params =
-            static_cast<std::tuple<const egret::Ring*, double, double, IntegrationMethod>*>(params);
+        const std::tuple<const egret::Ring *, double, double, IntegrationMethod> *eval_params =
+            static_cast<std::tuple<const egret::Ring *, double, double, IntegrationMethod> *>(params);
         const egret::Ring *ring = std::get<0>(*eval_params);
         const double delta = std::get<1>(*eval_params);
         const double ds = std::get<2>(*eval_params);
         const egret::Element::IntegrationMethod method = std::get<3>(*eval_params);
         const egret::Coordinate cood0 = coordinate_at_delta(delta, x);
-        const auto cood1 = std::get<0>(ring->transfer(cood0, std::nullopt, std::nullopt, ds, method)); // Coordinate after one turn
+        const auto cood1 =
+            std::get<0>(ring->transfer(cood0, std::nullopt, std::nullopt, ds, method)); // Coordinate after one turn
         const double norm = (cood1.vector().head<4>() - x).norm();
         if (std::isnan(norm) || std::isinf(norm)) {
             func_eval_failed = true;
@@ -211,12 +211,12 @@ namespace {
  * @return egret::Coordinate Initial coordinate of the closed orbit
  * @throws std::runtime_error if the minimization fails to converge
  */
-egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(
-    const Coordinate &cood_guess, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess, const double ds,
+                                                                       const IntegrationMethod method) const
+    noexcept(false) {
     // Set up GSL minimizer
-    std::tuple<const Ring*, double, double, IntegrationMethod> params
-        = std::make_tuple(this, cood_guess.delta(), ds, method);
+    std::tuple<const Ring *, double, double, IntegrationMethod> params =
+        std::make_tuple(this, cood_guess.delta(), ds, method);
     ::gsl_multimin_function f;
     f.n = ::DIM;
     f.f = &eval_func_cod;

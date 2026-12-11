@@ -46,16 +46,10 @@ namespace egret {
 /**
  * @brief Base class for an accelerator element in the Egret framework.
  */
-class egret::Element: public egret::Object {
+class egret::Element : public egret::Object {
 public:
     //! Integration methods
-    enum IntegrationMethod {
-        MIDPOINT = 0,
-        RK4 = 1,
-        SYMPLECTIC1 = 2,
-        SYMPLECTIC2 = 3,
-        SYMPLECTIC4 = 4
-    };
+    enum IntegrationMethod { MIDPOINT = 0, RK4 = 1, SYMPLECTIC1 = 2, SYMPLECTIC2 = 3, SYMPLECTIC4 = 4 };
 
 protected:
     //! Length of the element
@@ -79,8 +73,8 @@ protected:
      * @param ds Maximum step size [m]
      * @param method Integration method
      */
-    void propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp,
-        double ds, IntegrationMethod method) const noexcept(false);
+    void propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp, double ds,
+                        IntegrationMethod method) const noexcept(false);
 
     /**
      * @brief Propagate arrays through a leaf element (no alignment offsets).
@@ -94,7 +88,8 @@ protected:
      */
     std::tuple<std::optional<CoordinateArray>, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
     propagate_leaf_array(const Coordinate &cood, const std::optional<Envelope> &evlp,
-        const std::optional<Dispersion> &disp, double ds, bool endpoint, IntegrationMethod method) const noexcept(false);
+                         const std::optional<Dispersion> &disp, double ds, bool endpoint,
+                         IntegrationMethod method) const noexcept(false);
 
 public:
     /**
@@ -108,11 +103,10 @@ public:
      * @param tilt Tilt angle
      * @param info Additional info string
      */
-    Element(const std::string &name, const double length, const double angle=0.0,
-            const double dx=0.0, const double dy=0.0, const double ds=0.0,
-            const double tilt=0.0, const std::string &info="") :
-        Object(name), length_(length), angle_(angle),
-        dx_(dx), dy_(dy), ds_(ds), tilt_(tilt), info_(info) {}
+    Element(const std::string &name, const double length, const double angle = 0.0, const double dx = 0.0,
+            const double dy = 0.0, const double ds = 0.0, const double tilt = 0.0, const std::string &info = "")
+        : Object(name), length_(length), angle_(angle), dx_(dx), dy_(dy), ds_(ds), tilt_(tilt), info_(info) {
+    }
     /**
      * @brief Virtual destructor
      */
@@ -122,84 +116,114 @@ public:
      * @brief Get the length of the element.
      * @return double Length of the element
      */
-    double length() const { return length_; }
+    double length() const {
+        return length_;
+    }
     /**
      * @brief Get the bending angle of the element.
      * @return double Bending angle of the element
      */
-    double angle() const { return angle_; }
+    double angle() const {
+        return angle_;
+    }
     /**
      * @brief Get the transverse offset in x.
      * @return double Transverse offset in x
      */
-    double dx() const { return dx_; }
+    double dx() const {
+        return dx_;
+    }
     /**
      * @brief Get the transverse offset in y.
      * @return double Transverse offset in y
      */
-    double dy() const { return dy_; }
+    double dy() const {
+        return dy_;
+    }
     /**
      * @brief Get the longitudinal offset.
      * @return double Longitudinal offset
      */
-    double ds() const { return ds_; }
+    double ds() const {
+        return ds_;
+    }
     /**
      * @brief Get the tilt angle.
      * @return double Tilt angle
      */
-    double tilt() const { return tilt_; }
+    double tilt() const {
+        return tilt_;
+    }
     /**
      * @brief Get the additional info string.
      * @return const std::string& Additional info string
      */
-    const std::string& info() const { return info_; }
+    const std::string &info() const {
+        return info_;
+    }
     /**
      * @brief Get the vector of child elements.
      * @return const std::optional<std::vector<std::shared_ptr<Element>>>& Vector of child elements
      */
-    const std::optional<std::vector<std::shared_ptr<Element>>>& elements() const { return elements_; }
+    const std::optional<std::vector<std::shared_ptr<Element>>> &elements() const {
+        return elements_;
+    }
 
     /**
      * @brief Set the length of the element.
      * @param length Length of the element
      */
-    void length(const double length) { length_ = length; }
+    void length(const double length) {
+        length_ = length;
+    }
     /**
      * @brief Set the bending angle of the element.
      * @param angle Bending angle of the element
      */
-    void angle(const double angle) { angle_ = angle; }
+    void angle(const double angle) {
+        angle_ = angle;
+    }
     /**
      * @brief Set the transverse offset in x.
      * @param dx Transverse offset in x
      */
-    void dx(const double dx) { dx_ = dx; }
+    void dx(const double dx) {
+        dx_ = dx;
+    }
     /**
      * @brief Set the transverse offset in y.
      * @param dy Transverse offset in y
      */
-    void dy(const double dy) { dy_ = dy; }
+    void dy(const double dy) {
+        dy_ = dy;
+    }
     /**
      * @brief Set the longitudinal offset.
      * @param ds Longitudinal offset
      */
-    void ds(const double ds) { ds_ = ds; }
+    void ds(const double ds) {
+        ds_ = ds;
+    }
     /**
      * @brief Set the tilt angle.
      * @param tilt Tilt angle
      */
-    void tilt(const double tilt) { tilt_ = tilt; }
+    void tilt(const double tilt) {
+        tilt_ = tilt;
+    }
     /**
      * @brief Set the additional info string.
      * @param info Additional info string
      */
-    void info(const std::string &info) { info_ = info; }
+    void info(const std::string &info) {
+        info_ = info;
+    }
 
     // Get s array based on length and step size.
-    static Eigen::ArrayXd s_array(double length, double ds=0.1, bool endpoint=false) noexcept(false);
+    static Eigen::ArrayXd s_array(double length, double ds = 0.1, bool endpoint = false) noexcept(false);
 
     // Get s array for the element based on length and step size.
-    Eigen::ArrayXd s_array(const double ds=0.1, const bool endpoint=false) const noexcept(false) {
+    Eigen::ArrayXd s_array(const double ds = 0.1, const bool endpoint = false) const noexcept(false) {
         return s_array(length_, ds, endpoint);
     }
 
@@ -212,7 +236,7 @@ public:
      * @return Canonical vector at the end of the element.
      */
     virtual egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
-        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+                                       IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     /**
      * @brief Canonical map array along a leaf element in the element frame (no alignment offsets).
@@ -223,84 +247,78 @@ public:
      * @return 6 x N canonical vectors on the grid of s_array(ds, endpoint).
      */
     virtual egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false,
-        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+                                              IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false);
 
     // Get the transfer matrix of the element
-    virtual egret::Matrix6d transfer_matrix(
-        const std::optional<Coordinate> &cood0 = std::nullopt,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    virtual egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
+                                            IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false);
 
     // Get an array of transfer matrices through the element
     virtual std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt,
-        const double ds=0.1, const bool endpoint=false,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
+                          const bool endpoint = false, IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false);
 
     // Get the additive dispersion vector of the element.
-    virtual egret::Vector6d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    virtual egret::Vector6d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
+                                       IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Get an array of additive dispersion vectors for the element.
     virtual std::tuple<egret::Matrix6Xd, Eigen::ArrayXd>
-    dispersion_array(const std::optional<Coordinate> &cood0 = std::nullopt,
-        const double ds=0.1, const bool endpoint=false,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    dispersion_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
+                     const bool endpoint = false, IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false);
 
     // Transfer a single coordinate through the element
     virtual std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>
-    transfer(const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    transfer(const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
+             const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1,
+             IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Get a partial element starting from the specified longitudinal position
     virtual std::shared_ptr<Element> partial_element_from_s(double s) const noexcept(false);
 
     // Transfer coordinate, envelope, and dispersion from a given longitudinal position
     virtual std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>
-    transfer_from_s(double s, const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    transfer_from_s(double s, const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
+                    const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1,
+                    IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Transfer coordinate array, envelope array, and dispersion array from a given longitudinal position
     virtual std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
-    transfer_array_from_s(double s, const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, bool endpoint=true,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    transfer_array_from_s(double s, const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
+                          const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1, bool endpoint = true,
+                          IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Transfer coordinate array through the element
     virtual std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
-    transfer_array(const Coordinate &cood0,
-        const std::optional<Envelope> &evlp0 = std::nullopt,
-        const std::optional<Dispersion> &disp0 = std::nullopt,
-        double ds=0.1, bool endpoint=false,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    transfer_array(const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
+                   const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1, bool endpoint = false,
+                   IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Calculate radiation integrals through the element
     virtual std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0,
-        const Dispersion &disp0, double ds=0.1,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
+                        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
 
     // Simpson's rule integration
     static double simpson_integration(const Eigen::ArrayXd &y_array, double dx) noexcept(false);
 
     // Get element and local s from global s
-    virtual std::tuple<const Element&, double> get_element_from_s(double s) const noexcept(false);
+    virtual std::tuple<const Element &, double> get_element_from_s(double s) const noexcept(false);
 
     // Get transfer matrix from s to the end of the element
-    virtual egret::Matrix6d transfer_matrix_from_s(double s, const Coordinate &cood0,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    virtual egret::Matrix6d transfer_matrix_from_s(double s, const Coordinate &cood0, double ds = 0.1,
+                                                   IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false);
 
     // Get element at given indices if elements_ is set
     std::shared_ptr<Element> get_element(const std::vector<size_t> &indices) noexcept(false);
 
     // Set element at given indices if elements_ is set
-    void set_element(const std::vector<size_t> &indices,
-        std::shared_ptr<Element> &element) noexcept(false);
+    void set_element(const std::vector<size_t> &indices, std::shared_ptr<Element> &element) noexcept(false);
 
     // Get longitudinal position at given indices if elements_ is set
     double get_s(const std::vector<size_t> &indices) const noexcept(false);
@@ -309,13 +327,13 @@ public:
     std::vector<std::vector<size_t>> find_index(const std::vector<std::string> &names) const noexcept(false);
 
     // Set indices for all child elements
-    void set_indices(const std::vector<size_t> &indices={}) noexcept;
+    void set_indices(const std::vector<size_t> &indices = {}) noexcept;
 
     /**
      * @brief Get the indices of this element.
      * @return const std::vector<size_t>& Indices of this element.
      */
-    const std::vector<size_t>& get_indices() const noexcept {
+    const std::vector<size_t> &get_indices() const noexcept {
         return indices_;
     }
 

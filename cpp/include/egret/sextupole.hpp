@@ -51,12 +51,11 @@ public:
      * @param tilt Tilt angle
      * @param info Additional info string
      */
-    Sextupole(const std::string& name, const double length,
-        const double k2, const double kick_x=0.0, const double kick_y=0.0,
-        double dx = 0.0, double dy = 0.0, double ds = 0.0,
-        double tilt = 0.0, const std::string& info = "") :
-        NonlinearMultipole(name, length, kick_x, kick_y, dx, dy, ds, tilt, info),
-        k2_(k2) {}
+    Sextupole(const std::string &name, const double length, const double k2, const double kick_x = 0.0,
+              const double kick_y = 0.0, double dx = 0.0, double dy = 0.0, double ds = 0.0, double tilt = 0.0,
+              const std::string &info = "")
+        : NonlinearMultipole(name, length, kick_x, kick_y, dx, dy, ds, tilt, info), k2_(k2) {
+    }
     /**
      * @brief Destroy the Sextupole object.
      */
@@ -66,25 +65,30 @@ public:
      * @brief Get the sextupole strength k2.
      * @return double Sextupole strength k2 (1/m^3)
      */
-    double k2() const { return k2_; }
+    double k2() const {
+        return k2_;
+    }
 
     /**
      * @brief Set the sextupole strength k2.
      * @param k2 Sextupole strength k2 (1/m^3)
      */
-    void k2(const double k2) { k2_ = k2; }
+    void k2(const double k2) {
+        k2_ = k2;
+    }
 
     // Calculate dipole and quadrupole field strengths
     // (dpx + j dpy = - k0 - k1 (x - j y) per unit length)
-    std::tuple<std::complex<double>, std::complex<double>>
-    get_k(const Coordinate &cood) const noexcept override;
+    std::tuple<std::complex<double>, std::complex<double>> get_k(const Coordinate &cood) const noexcept override;
 
     // Polymorphic clone
     /**
      * @brief Clone the Sextupole object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Sextupole object
      */
-    std::shared_ptr<Element> clone() const noexcept override { return std::make_shared<Sextupole>(*this); }
+    std::shared_ptr<Element> clone() const noexcept override {
+        return std::make_shared<Sextupole>(*this);
+    }
 
     /**
      * @brief Calculate radiation integrals contribution through the sextupole element.
@@ -96,12 +100,12 @@ public:
      *         Radiation integrals (I1, I2, I3, I4, I5, I6)
      */
     std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
-        double ds=0.1, const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override{
-        (void)cood0; // unused parameter
-        (void)evlp0; // unused parameter
-        (void)disp0; // unused parameter
-        (void)ds; // unused parameter
+    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
+                        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override {
+        (void)cood0;  // unused parameter
+        (void)evlp0;  // unused parameter
+        (void)disp0;  // unused parameter
+        (void)ds;     // unused parameter
         (void)method; // unused parameter
         return std::make_tuple(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }

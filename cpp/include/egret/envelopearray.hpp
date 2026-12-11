@@ -38,7 +38,7 @@ namespace egret {
 /**
  * @brief Class representing an array of beam envelopes in phase space.
  */
-class egret::EnvelopeArray: public BaseArray {
+class egret::EnvelopeArray : public BaseArray {
 protected:
     //! std::vector of 4 x 4 covariance matrices
     std::vector<Eigen::Matrix4d> cov_array_;
@@ -57,12 +57,10 @@ protected:
 
 public:
     // Constructor
-    EnvelopeArray(
-        const std::vector<Eigen::Matrix4d>& cov_array,
-        const Eigen::ArrayXd& s_array,
-        const std::optional<std::vector<Eigen::Matrix2d>>& T_array = std::nullopt,
-        const std::optional<Eigen::ArrayXd>& psix_array = std::nullopt,
-        const std::optional<Eigen::ArrayXd>& psiy_array = std::nullopt) noexcept(false);
+    EnvelopeArray(const std::vector<Eigen::Matrix4d> &cov_array, const Eigen::ArrayXd &s_array,
+                  const std::optional<std::vector<Eigen::Matrix2d>> &T_array = std::nullopt,
+                  const std::optional<Eigen::ArrayXd> &psix_array = std::nullopt,
+                  const std::optional<Eigen::ArrayXd> &psiy_array = std::nullopt) noexcept(false);
     /**
     * @brief Destroy the EnvelopeArray object.
     */
@@ -85,7 +83,7 @@ public:
      * @return const Eigen::Matrix4d& Covariance matrix at the given index.
      * @throws std::out_of_range if the index is out of range.
      */
-    const Eigen::Matrix4d& cov(const size_t index) const noexcept(false) {
+    const Eigen::Matrix4d &cov(const size_t index) const noexcept(false) {
         check_index(index);
         return cov_array_[index];
     }
@@ -96,7 +94,7 @@ public:
      * @return const Eigen::Matrix2d& Transformation matrix at the given index.
      * @throws std::out_of_range if the index is out of range.
      */
-    const Eigen::Matrix2d& T(const size_t index) const noexcept(false) {
+    const Eigen::Matrix2d &T(const size_t index) const noexcept(false) {
         check_index(index);
         return T_array_[index];
     }
@@ -118,7 +116,7 @@ public:
      * @return const Eigen::Matrix2d& U matrix at the given index.
      * @throws std::out_of_range if the index is out of range.
      */
-    const Eigen::Matrix2d& U(const size_t index) const noexcept(false) {
+    const Eigen::Matrix2d &U(const size_t index) const noexcept(false) {
         check_index(index);
         return U_array_[index];
     }
@@ -129,7 +127,7 @@ public:
      * @return const Eigen::Matrix2d& V matrix at the given index.
      * @throws std::out_of_range if the index is out of range.
      */
-    const Eigen::Matrix2d& V(const size_t index) const noexcept(false) {
+    const Eigen::Matrix2d &V(const size_t index) const noexcept(false) {
         check_index(index);
         return V_array_[index];
     }
@@ -142,7 +140,7 @@ public:
      */
     double bx(const size_t index) const noexcept(false) {
         check_index(index);
-        return cov_array_[index](0,0);
+        return cov_array_[index](0, 0);
     }
 
     /**
@@ -153,7 +151,7 @@ public:
      */
     double ax(const size_t index) const noexcept(false) {
         check_index(index);
-        return -0.5 * (cov_array_[index](0,1) + cov_array_[index](1,0));
+        return -0.5 * (cov_array_[index](0, 1) + cov_array_[index](1, 0));
     }
 
     /**
@@ -164,7 +162,7 @@ public:
      */
     double gx(const size_t index) const noexcept(false) {
         check_index(index);
-        return cov_array_[index](1,1);
+        return cov_array_[index](1, 1);
     }
 
     /**
@@ -175,7 +173,7 @@ public:
      */
     double by(const size_t index) const noexcept(false) {
         check_index(index);
-        return cov_array_[index](2,2);
+        return cov_array_[index](2, 2);
     }
 
     /**
@@ -186,7 +184,7 @@ public:
      */
     double ay(const size_t index) const noexcept(false) {
         check_index(index);
-        return -0.5 * (cov_array_[index](2,3) + cov_array_[index](3,2));
+        return -0.5 * (cov_array_[index](2, 3) + cov_array_[index](3, 2));
     }
 
     /**
@@ -197,7 +195,7 @@ public:
      */
     double gy(const size_t index) const noexcept(false) {
         check_index(index);
-        return cov_array_[index](3,3);
+        return cov_array_[index](3, 3);
     }
 
     /**
@@ -208,7 +206,7 @@ public:
      */
     double bu(const size_t index) const noexcept(false) {
         check_index(index);
-        return U_array_[index](0,0);
+        return U_array_[index](0, 0);
     }
 
     /**
@@ -219,7 +217,7 @@ public:
      */
     double au(const size_t index) const noexcept(false) {
         check_index(index);
-        return -0.5 * (U_array_[index](0,1) + U_array_[index](1,0));
+        return -0.5 * (U_array_[index](0, 1) + U_array_[index](1, 0));
     }
 
     /**
@@ -230,7 +228,7 @@ public:
      */
     double gu(const size_t index) const noexcept(false) {
         check_index(index);
-        return U_array_[index](1,1);
+        return U_array_[index](1, 1);
     }
 
     /**
@@ -241,7 +239,7 @@ public:
      */
     double bv(const size_t index) const noexcept(false) {
         check_index(index);
-        return V_array_[index](0,0);
+        return V_array_[index](0, 0);
     }
 
     /**
@@ -252,7 +250,7 @@ public:
      */
     double av(const size_t index) const noexcept(false) {
         check_index(index);
-        return -0.5 * (V_array_[index](0,1) + V_array_[index](1,0));
+        return -0.5 * (V_array_[index](0, 1) + V_array_[index](1, 0));
     }
 
     /**
@@ -263,7 +261,7 @@ public:
      */
     double gv(const size_t index) const noexcept(false) {
         check_index(index);
-        return V_array_[index](1,1);
+        return V_array_[index](1, 1);
     }
 
     /**
@@ -292,37 +290,51 @@ public:
      * @brief Get the array of covariance matrices.
      * @return const std::vector<Eigen::Matrix4d>& Array of covariance matrices.
      */
-    const std::vector<Eigen::Matrix4d>& cov_array() const { return cov_array_; }
+    const std::vector<Eigen::Matrix4d> &cov_array() const {
+        return cov_array_;
+    }
     /**
      * @brief Get the array of coordinate transformation matrices for eigenmode.
      * @return const std::vector<Eigen::Matrix2d>& Array of transformation matrices.
      */
-    const std::vector<Eigen::Matrix2d>& T_array() const { return T_array_; }
+    const std::vector<Eigen::Matrix2d> &T_array() const {
+        return T_array_;
+    }
     /**
      * @brief Get the array of normalization factors.
      * @return Eigen::ArrayXd Array of normalization factors.
      */
-    const Eigen::ArrayXd& tau_array() const { return tau_array_; }
+    const Eigen::ArrayXd &tau_array() const {
+        return tau_array_;
+    }
     /**
      * @brief Get the array of U matrices for eigenmode parameters.
      * @return const std::vector<Eigen::Matrix2d>& Array of U matrices.
      */
-    const std::vector<Eigen::Matrix2d>& U_array() const { return U_array_; }
+    const std::vector<Eigen::Matrix2d> &U_array() const {
+        return U_array_;
+    }
     /**
      * @brief Get the array of V matrices for eigenmode parameters.
      * @return const std::vector<Eigen::Matrix2d>& Array of V matrices.
      */
-    const std::vector<Eigen::Matrix2d>& V_array() const { return V_array_; }
+    const std::vector<Eigen::Matrix2d> &V_array() const {
+        return V_array_;
+    }
     /**
      * @brief Get the horizontal betatron phase array.
      * @return const Eigen::ArrayXd& Horizontal betatron phase array.
      */
-    const Eigen::ArrayXd& psix_array() const { return psix_array_; }
+    const Eigen::ArrayXd &psix_array() const {
+        return psix_array_;
+    }
     /**
      * @brief Get the vertical betatron phase array.
      * @return const Eigen::ArrayXd& Vertical betatron phase array.
      */
-    const Eigen::ArrayXd& psiy_array() const { return psiy_array_; }
+    const Eigen::ArrayXd &psiy_array() const {
+        return psiy_array_;
+    }
 
     //! Get the array of beta functions in the x direction.
     Eigen::ArrayXd bx_array() const noexcept(false);
@@ -364,7 +376,6 @@ public:
     Eigen::Matrix4d T_matrix(size_t index) const noexcept(false);
 
     // Transport an initial envelope through a series of transfer matrices
-    static EnvelopeArray transport(const Envelope &evlp0,
-        const std::vector<Eigen::Matrix4d> &M_array,
-        const Eigen::ArrayXd &s_array) noexcept(false);
+    static EnvelopeArray transport(const Envelope &evlp0, const std::vector<Eigen::Matrix4d> &M_array,
+                                   const Eigen::ArrayXd &s_array) noexcept(false);
 };

@@ -51,40 +51,73 @@ public:
      * @param s Longitudinal position
      */
     explicit Dispersion(const egret::Vector6d &vector = egret::Vector6d::Zero(), const double s = 0.0)
-        : vector_(vector), s_(s) {}
+        : vector_(vector), s_(s) {
+    }
     virtual ~Dispersion() = default;
 
     /// @brief Get the 6D vector.
-    const egret::Vector6d& vector() const { return vector_; }
+    const egret::Vector6d &vector() const {
+        return vector_;
+    }
     /// @brief Get the longitudinal position s.
-    double s() const { return s_; }
+    double s() const {
+        return s_;
+    }
     /// @brief Get horizontal dispersion [m].
-    double x() const { return vector_(0); }
+    double x() const {
+        return vector_(0);
+    }
     /// @brief Get horizontal momentum dispersion.
-    double px() const { return vector_(1); }
+    double px() const {
+        return vector_(1);
+    }
     /// @brief Get vertical dispersion [m].
-    double y() const { return vector_(2); }
+    double y() const {
+        return vector_(2);
+    }
     /// @brief Get vertical momentum dispersion.
-    double py() const { return vector_(3); }
+    double py() const {
+        return vector_(3);
+    }
     /// @brief Get longitudinal dispersion [m].
-    double z() const { return vector_(4); }
+    double z() const {
+        return vector_(4);
+    }
     /// @brief Get energy deviation derivative.
-    double delta() const { return vector_(5); }
+    double delta() const {
+        return vector_(5);
+    }
 
     /// @brief Set the 6D vector.
-    void vector(const egret::Vector6d &vector) { vector_ = vector; }
+    void vector(const egret::Vector6d &vector) {
+        vector_ = vector;
+    }
     /// @brief Set the longitudinal position s.
-    void s(const double s) { s_ = s; }
+    void s(const double s) {
+        s_ = s;
+    }
     /// @brief Set horizontal dispersion [m].
-    void x(const double x) { vector_(0) = x; }
+    void x(const double x) {
+        vector_(0) = x;
+    }
     /// @brief Set horizontal momentum dispersion.
-    void px(const double px) { vector_(1) = px; }
+    void px(const double px) {
+        vector_(1) = px;
+    }
     /// @brief Set vertical dispersion [m].
-    void y(const double y) { vector_(2) = y; }
+    void y(const double y) {
+        vector_(2) = y;
+    }
     /// @brief Set vertical momentum dispersion.
-    void py(const double py) { vector_(3) = py; }
+    void py(const double py) {
+        vector_(3) = py;
+    }
     /// @brief Set longitudinal dispersion [m].
-    void z(const double z) { vector_(4) = z; }
+    void z(const double z) {
+        vector_(4) = z;
+    }
     /// @brief Set energy deviation derivative.
-    void delta(const double delta) { vector_(5) = delta; }
+    void delta(const double delta) {
+        vector_(5) = delta;
+    }
 };

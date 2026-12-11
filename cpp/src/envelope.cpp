@@ -32,9 +32,7 @@
 #include <numbers>
 
 namespace {
-    Eigen::Vector2d solve_phase_increment(
-        const Eigen::Matrix<double, 4, 2> &A,
-        const Eigen::Vector4d &b) {
+    Eigen::Vector2d solve_phase_increment(const Eigen::Matrix<double, 4, 2> &A, const Eigen::Vector4d &b) {
         return A.completeOrthogonalDecomposition().solve(b);
     }
 }
@@ -46,13 +44,9 @@ namespace {
  * @throws std::invalid_argument if input sizes are inconsistent.
  * @throws std::invalid_argument if s_array is not non-decreasing.
  */
-egret::Envelope::Envelope(
-    const Eigen::Matrix4d& cov,
-    const double s,
-    const std::optional<const Eigen::Matrix2d> &T,
-    const double psix, const double psiy) noexcept(false) :
-    cov_(cov), s_(s), T_(T.value_or(Eigen::Matrix2d::Zero())),
-    psix_(psix), psiy_(psiy) {
+egret::Envelope::Envelope(const Eigen::Matrix4d &cov, const double s, const std::optional<const Eigen::Matrix2d> &T,
+                          const double psix, const double psiy) noexcept(false)
+    : cov_(cov), s_(s), T_(T.value_or(Eigen::Matrix2d::Zero())), psix_(psix), psiy_(psiy) {
     calc_eigenmode(T);
 }
 
@@ -61,9 +55,9 @@ egret::Envelope::Envelope(
  * @param M Input 2x2 matrix.
  * @return Eigen::Matrix2d Adjoint of M.
  */
-Eigen::Matrix2d egret::Envelope::adjoint(const Eigen::Matrix2d& M) noexcept {
+Eigen::Matrix2d egret::Envelope::adjoint(const Eigen::Matrix2d &M) noexcept {
     Eigen::Matrix2d M_s;
-    M_s << M(1,1), -M(0,1), -M(1,0), M(0,0);
+    M_s << M(1, 1), -M(0, 1), -M(1, 0), M(0, 0);
     return M_s;
 }
 
@@ -72,8 +66,7 @@ Eigen::Matrix2d egret::Envelope::adjoint(const Eigen::Matrix2d& M) noexcept {
  * @param T Transformation matrix (optional)
  * @throws std::runtime_error if eigenmode calculation fails.
  */
-void egret::Envelope::calc_eigenmode(
-    const std::optional<const Eigen::Matrix2d> &T) noexcept(false) {
+void egret::Envelope::calc_eigenmode(const std::optional<const Eigen::Matrix2d> &T) noexcept(false) {
     // If T is provided, use it
     if (T) {
         T_ = *T;
@@ -98,8 +91,8 @@ void egret::Envelope::calc_eigenmode(
 Eigen::Matrix4d egret::Envelope::T_matrix() const noexcept {
     const auto T_s = adjoint(T_); // adjoint of T_ (Matrix2d)
     Eigen::Matrix4d T_full = Eigen::Matrix4d::Identity() * tau_;
-    T_full.block<2,2>(0,2) = -T_s;
-    T_full.block<2,2>(2,0) = T_;
+    T_full.block<2, 2>(0, 2) = -T_s;
+    T_full.block<2, 2>(2, 0) = T_;
     return T_full;
 }
 
@@ -116,25 +109,25 @@ void egret::Envelope::transfer(const Eigen::Matrix4d &M, const double length) no
     // Update T_, tau_, U_, V_, psix_, psiy_.
     // All intermediates are evaluated eagerly (Eigen::Matrix2d, not lazy expressions): they depend on the old T_ and
     // tau_, which are overwritten below.
-    const Eigen::Matrix2d Mxx = M.block<2,2>(0,0); // Matrix2d
-    const Eigen::Matrix2d Mxy = M.block<2,2>(0,2); // Matrix2d
-    const Eigen::Matrix2d Myx = M.block<2,2>(2,0); // Matrix2d
-    const Eigen::Matrix2d Myy = M.block<2,2>(2,2); // Matrix2d
-    const Eigen::Matrix2d Mxx_s = adjoint(Mxx); // adjoint of Mxx
-    const Eigen::Matrix2d Mxy_s = adjoint(Mxy); // adjoint of Mxy
-    const Eigen::Matrix2d T_s = adjoint(T_); // adjoint of T_ (Matrix2d)
+    const Eigen::Matrix2d Mxx = M.block<2, 2>(0, 0); // Matrix2d
+    const Eigen::Matrix2d Mxy = M.block<2, 2>(0, 2); // Matrix2d
+    const Eigen::Matrix2d Myx = M.block<2, 2>(2, 0); // Matrix2d
+    const Eigen::Matrix2d Myy = M.block<2, 2>(2, 2); // Matrix2d
+    const Eigen::Matrix2d Mxx_s = adjoint(Mxx);      // adjoint of Mxx
+    const Eigen::Matrix2d Mxy_s = adjoint(Mxy);      // adjoint of Mxy
+    const Eigen::Matrix2d T_s = adjoint(T_);         // adjoint of T_ (Matrix2d)
     const double bu0 = bu();
     const double bv0 = bv();
     const double au0 = au();
     const double av0 = av();
-    const Eigen::Matrix2d tauMu = tau_ * Mxx - Mxy * T_; // Matrix2d
+    const Eigen::Matrix2d tauMu = tau_ * Mxx - Mxy * T_;  // Matrix2d
     const Eigen::Matrix2d tauMv = tau_ * Myy + Myx * T_s; // Matrix2d
     const double tau = std::sqrt(0.5 * (tauMu.determinant() + tauMv.determinant()));
-    const Eigen::Matrix2d Mu = tauMu / tau; // Matrix2d
-    const Eigen::Matrix2d Mv = tauMv / tau; // Matrix2d
-    const Eigen::Matrix2d Mu_s = adjoint(Mu); // adjoint of Mu (Matrix2d)
+    const Eigen::Matrix2d Mu = tauMu / tau;                  // Matrix2d
+    const Eigen::Matrix2d Mv = tauMv / tau;                  // Matrix2d
+    const Eigen::Matrix2d Mu_s = adjoint(Mu);                // adjoint of Mu (Matrix2d)
     const Eigen::Matrix2d Mv_T1 = tau_ * Mxy_s + T_ * Mxx_s; // Matrix2d
-    const Eigen::Matrix2d T1Mu = -tau_ * Myx + Myy * T_; // Matrix2d
+    const Eigen::Matrix2d T1Mu = -tau_ * Myx + Myy * T_;     // Matrix2d
     T_ = 0.5 * (Mv * Mv_T1 + T1Mu * Mu_s);
     tau_ = tau;
     U_ = Mu * U_ * Mu.transpose();
@@ -144,25 +137,11 @@ void egret::Envelope::transfer(const Eigen::Matrix4d &M, const double length) no
     const double au1 = au();
     const double av1 = av();
     Eigen::Matrix<double, 4, 2> Au;
-    Au << 1.0, au0,
-          0.0, 1.0,
-          au0 - au1, -1.0 - au0 * au1,
-          1.0, -au1;
+    Au << 1.0, au0, 0.0, 1.0, au0 - au1, -1.0 - au0 * au1, 1.0, -au1;
     Eigen::Matrix<double, 4, 2> Av;
-    Av << 1.0, av0,
-          0.0, 1.0,
-          av0 - av1, -1.0 - av0 * av1,
-          1.0, -av1;
-    const Eigen::Vector4d Mu_vec(
-        bu0 * Mu(0,0),
-        Mu(0,1),
-        bu0 * bu1 * Mu(1,0),
-        bu1 * Mu(1,1));
-    const Eigen::Vector4d Mv_vec(
-        bv0 * Mv(0,0),
-        Mv(0,1),
-        bv0 * bv1 * Mv(1,0),
-        bv1 * Mv(1,1));
+    Av << 1.0, av0, 0.0, 1.0, av0 - av1, -1.0 - av0 * av1, 1.0, -av1;
+    const Eigen::Vector4d Mu_vec(bu0 * Mu(0, 0), Mu(0, 1), bu0 * bu1 * Mu(1, 0), bu1 * Mu(1, 1));
+    const Eigen::Vector4d Mv_vec(bv0 * Mv(0, 0), Mv(0, 1), bv0 * bv1 * Mv(1, 0), bv1 * Mv(1, 1));
     const auto bcossinu = solve_phase_increment(Au, Mu_vec);
     const auto bcossinv = solve_phase_increment(Av, Mv_vec);
     psix_ += std::atan2(bcossinu(1), bcossinu(0));
@@ -184,14 +163,12 @@ Eigen::Matrix2d egret::Envelope::estimate_T(const Eigen::Matrix4d &cov) noexcept
     const auto Syy = cov.block<2, 2>(2, 2); // Matrix2d
     // Calculate T from the covariance matrix
     Eigen::Matrix4d mat;
-    mat << -Sxx(0,0), -Sxx(0,1)-Syy(0,1), 0., Syy(0,0),
-            0., -Syy(1,1), -Sxx(0,0), -Sxx(0,1)+Syy(0,1),
-            -Sxx(0,1)+Syy(0,1), -Sxx(1,1), -Syy(0,0), 0.,
-            Syy(1,1), 0., -Sxx(0,1)-Syy(0,1), -Sxx(1,1);
+    mat << -Sxx(0, 0), -Sxx(0, 1) - Syy(0, 1), 0., Syy(0, 0), 0., -Syy(1, 1), -Sxx(0, 0), -Sxx(0, 1) + Syy(0, 1),
+        -Sxx(0, 1) + Syy(0, 1), -Sxx(1, 1), -Syy(0, 0), 0., Syy(1, 1), 0., -Sxx(0, 1) - Syy(0, 1), -Sxx(1, 1);
     // Right-hand side and unknowns use row-major order [T00, T01, T10, T11].
     // Sxy is a non-contiguous block of the column-major Matrix4d, so its elements are copied one by one.
     Eigen::Vector4d vec;
-    vec << Sxy(0,0), Sxy(0,1), Sxy(1,0), Sxy(1,1);
+    vec << Sxy(0, 0), Sxy(0, 1), Sxy(1, 0), Sxy(1, 1);
     // Minimum-norm least-squares solution: unique and well defined even when mat is singular
     const Eigen::Vector4d res = mat.completeOrthogonalDecomposition().solve(vec);
     if ((mat * res - vec).norm() > residual_tol * std::max(vec.norm(), 1.0)) {

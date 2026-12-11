@@ -82,11 +82,10 @@ public:
      * @param info Additional information string
      * @throws std::invalid_argument if angle is zero.
      */
-    Dipole(const std::string &name, const double length, const double angle,
-        const double k1=0.0, const double e1=0.0, const double e2=0.0,
-        const double h1=0.0, const double h2=0.0,
-        const double dx=0.0, const double dy=0.0, const double ds=0.0,
-        const double tilt=0.0, const std::string &info="") noexcept(false);
+    Dipole(const std::string &name, const double length, const double angle, const double k1 = 0.0,
+           const double e1 = 0.0, const double e2 = 0.0, const double h1 = 0.0, const double h2 = 0.0,
+           const double dx = 0.0, const double dy = 0.0, const double ds = 0.0, const double tilt = 0.0,
+           const std::string &info = "") noexcept(false);
     /**
      * @brief Destroy the Dipole object
      */
@@ -96,58 +95,80 @@ public:
      * @brief Get the quadrupole component strength k1 of the dipole.
      * @return double Quadrupole component strength k1 (1/m^2)
      */
-    double k1() const { return k1_; }
+    double k1() const {
+        return k1_;
+    }
     /**
      * @brief Get the entrance edge angle of the dipole.
      * @return double Entrance edge angle (radians)
      */
-    double e1() const { return e1_; }
+    double e1() const {
+        return e1_;
+    }
     /**
      * @brief Get the exit edge angle of the dipole.
      * @return double Exit edge angle (radians)
      */
-    double e2() const { return e2_; }
+    double e2() const {
+        return e2_;
+    }
     /**
      * @brief Get the entrance pole-face curvature of the dipole.
      * @return double Entrance pole-face curvature (1/m)
      */
-    double h1() const { return h1_; }
+    double h1() const {
+        return h1_;
+    }
     /**
      * @brief Get the exit pole-face curvature of the dipole.
      * @return double Exit pole-face curvature (1/m)
      */
-    double h2() const { return h2_; }
+    double h2() const {
+        return h2_;
+    }
     /**
      * @brief Get the bending radius of the dipole.
      * @return double Bending radius (m)
      */
-    double rho() const { return length_ / angle_; }
+    double rho() const {
+        return length_ / angle_;
+    }
 
     /**
      * @brief Set the quadrupole component strength k1 of the dipole.
      * @param k1 Quadrupole component strength k1 (1/m^2)
      */
-    void k1(const double k1) { k1_ = k1; }
+    void k1(const double k1) {
+        k1_ = k1;
+    }
     /**
      * @brief Set the entrance edge angle of the dipole.
      * @param e1 Entrance edge angle (radians)
      */
-    void e1(const double e1) { e1_ = e1; }
+    void e1(const double e1) {
+        e1_ = e1;
+    }
     /**
      * @brief Set the exit edge angle of the dipole.
      * @param e2 Exit edge angle (radians)
      */
-    void e2(const double e2) { e2_ = e2; }
+    void e2(const double e2) {
+        e2_ = e2;
+    }
     /**
      * @brief Set the entrance pole-face curvature of the dipole.
      * @param h1 Entrance pole-face curvature (1/m)
      */
-    void h1(const double h1) { h1_ = h1; }
+    void h1(const double h1) {
+        h1_ = h1;
+    }
     /**
      * @brief Set the exit pole-face curvature of the dipole.
      * @param h2 Exit pole-face curvature (1/m)
      */
-    void h2(const double h2) { h2_ = h2; }
+    void h2(const double h2) {
+        h2_ = h2;
+    }
 
     /**
      * @brief Transfer matrix (Jacobian of the map at cood0) of the dipole.
@@ -156,9 +177,9 @@ public:
      * @param method Integration method (not used)
      * @return egret::Matrix6d 6x6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(
-        const std::optional<Coordinate> &cood0, double ds=0.1,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1,
+                                    IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Transfer matrices along the dipole.
@@ -168,9 +189,9 @@ public:
      * @param method Integration method (not used)
      * @return Matrices and the positions s (m)
      */
-    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd> transfer_matrix_array(
-        const std::optional<Coordinate> &cood0, double ds=0.1, bool endpoint=false,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+    transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1, bool endpoint = false,
+                          IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     /**
      * @brief Canonical map of the dipole.
@@ -179,8 +200,9 @@ public:
      * @param method Integration method (not used)
      * @return egret::Vector6d Canonical vector at the end of the dipole
      */
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds=0.1,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
+                               IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Canonical map array along the dipole.
@@ -190,20 +212,23 @@ public:
      * @param method Integration method (not used)
      * @return egret::Matrix6Xd Canonical vectors, shape (6, N)
      */
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds=0.1, bool endpoint=true,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true,
+                                      IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     // Get a partial dipole starting from the specified longitudinal position
     std::shared_ptr<Element> partial_element_from_s(double s) const noexcept(false) override;
 
     // Calculate radiation integrals contribution through the dipole
     std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
+                        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     /**
      * @brief Clone the Dipole object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Dipole object
      */
-    std::shared_ptr<Element> clone() const noexcept override { return std::make_shared<Dipole>(*this); }
+    std::shared_ptr<Element> clone() const noexcept override {
+        return std::make_shared<Dipole>(*this);
+    }
 };

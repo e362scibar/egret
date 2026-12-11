@@ -61,7 +61,7 @@ egret::Matrix6d egret::Steering::jacobian_to(const egret::Vector6d &vec0, const 
 }
 
 egret::Matrix6d egret::Steering::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                                 const IntegrationMethod method) const noexcept(false) {
     (void)ds;
     (void)method;
     return jacobian_to(cood0 ? cood0->vector() : egret::Vector6d::Zero().eval(), length_);
@@ -69,7 +69,7 @@ egret::Matrix6d egret::Steering::transfer_matrix(const std::optional<Coordinate>
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Steering::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                                       const IntegrationMethod method) const noexcept(false) {
     (void)method;
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     const auto s_ary = Element::s_array(ds, endpoint);
@@ -82,14 +82,14 @@ egret::Steering::transfer_matrix_array(const std::optional<Coordinate> &cood0, c
 }
 
 egret::Vector6d egret::Steering::map_vector(const egret::Vector6d &vec0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                            const IntegrationMethod method) const noexcept(false) {
     (void)ds;
     (void)method;
     return map_to(vec0, length_);
 }
 
 egret::Matrix6Xd egret::Steering::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                                                   const IntegrationMethod method) const noexcept(false) {
     (void)method;
     const auto s_ary = Element::s_array(ds, endpoint);
     egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());

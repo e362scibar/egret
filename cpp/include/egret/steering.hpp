@@ -82,12 +82,11 @@ public:
      * @param tilt Tilt angle
      * @param info Additional info string
      */
-    Steering(const std::string &name, const double length,
-        const double kick_x=0.0, const double kick_y=0.0,
-        const double dx=0.0, const double dy=0.0, const double ds=0.0,
-        const double tilt=0.0, const std::string &info="") :
-        Element(name, length, 0.0, dx, dy, ds, tilt, info),
-        kick_x_(kick_x), kick_y_(kick_y) {}
+    Steering(const std::string &name, const double length, const double kick_x = 0.0, const double kick_y = 0.0,
+             const double dx = 0.0, const double dy = 0.0, const double ds = 0.0, const double tilt = 0.0,
+             const std::string &info = "")
+        : Element(name, length, 0.0, dx, dy, ds, tilt, info), kick_x_(kick_x), kick_y_(kick_y) {
+    }
     /**
      * @brief Destroy the Steering object
      */
@@ -97,12 +96,16 @@ public:
      * @brief Get the kick angle in the x direction
      * @return double Kick angle in the x direction (radians)
      */
-    double kick_x() const { return kick_x_; }
+    double kick_x() const {
+        return kick_x_;
+    }
     /**
      * @brief Get the kick angle in the y direction
      * @return double Kick angle in the y direction (radians)
      */
-    double kick_y() const { return kick_y_; }
+    double kick_y() const {
+        return kick_y_;
+    }
     /**
      * @brief Get the kick angles in both x and y directions
      * @return std::tuple<double, double> Kick angles (kick_x, kick_y) in radians
@@ -115,12 +118,16 @@ public:
      * @brief Set the kick angle in the x direction
      * @param kick_x Kick angle in the x direction (radians)
      */
-    void kick_x(const double kick_x) { kick_x_ = kick_x; }
+    void kick_x(const double kick_x) {
+        kick_x_ = kick_x;
+    }
     /**
      * @brief Set the kick angle in the y direction
      * @param kick_y Kick angle in the y direction (radians)
      */
-    void kick_y(const double kick_y) { kick_y_ = kick_y; }
+    void kick_y(const double kick_y) {
+        kick_y_ = kick_y;
+    }
     /**
      * @brief Set the kick angles in both x and y directions
      * @param kick_x Kick angle in the x direction (radians)
@@ -136,8 +143,7 @@ public:
      * @param kick_x Kick angle in the x direction (radians) or std::nullopt to leave unchanged
      * @param kick_y Kick angle in the y direction (radians) or std::nullopt to leave unchanged
      */
-    void set_steering(const std::optional<double> &kick_x,
-        const std::optional<double> &kick_y) {
+    void set_steering(const std::optional<double> &kick_x, const std::optional<double> &kick_y) {
         if (kick_x) {
             kick_x_ = *kick_x;
         }
@@ -153,8 +159,9 @@ public:
      * @param method Integration method (not used here)
      * @return 6 x 6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(std::optional<Coordinate> const &cood0 = std::nullopt,
-        const double ds=0.1, IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Matrix6d transfer_matrix(std::optional<Coordinate> const &cood0 = std::nullopt, const double ds = 0.1,
+                                    IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Array of transfer matrices along the steering magnet.
@@ -164,9 +171,8 @@ public:
      * @param method Integration method (not used here)
      * @return Array of 6 x 6 transfer matrices and the s array
      */
-    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt,
-        const double ds = 0.1, const bool endpoint = false,
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd> transfer_matrix_array(
+        const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1, const bool endpoint = false,
         const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     /**
@@ -177,7 +183,8 @@ public:
      * @return Canonical vector at the end of the magnet
      */
     egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
-        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+                               IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Canonical map array along the steering magnet.
@@ -188,13 +195,16 @@ public:
      * @return 6 x N canonical vectors
      */
     egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false,
-        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+                                      IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Clone the Steering object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Steering object
      */
-    std::shared_ptr<Element> clone() const noexcept override { return std::make_shared<Steering>(*this); }
+    std::shared_ptr<Element> clone() const noexcept override {
+        return std::make_shared<Steering>(*this);
+    }
 
     /**
      * @brief Calculate radiation integrals contribution through the steering element.
@@ -207,12 +217,12 @@ public:
      *         Radiation integrals (I1, I2, I3, I4, I5, I6)
      */
     std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
-        double ds=0.1, const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override{
-        (void)cood0; // unused parameter
-        (void)evlp0; // unused parameter
-        (void)disp0; // unused parameter
-        (void)ds; // unused parameter
+    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
+                        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override {
+        (void)cood0;  // unused parameter
+        (void)evlp0;  // unused parameter
+        (void)disp0;  // unused parameter
+        (void)ds;     // unused parameter
         (void)method; // unused parameter
         return std::make_tuple(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }

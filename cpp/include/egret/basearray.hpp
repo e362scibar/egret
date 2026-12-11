@@ -51,7 +51,7 @@ protected:
 
 public:
     // Constructor
-    BaseArray(const Eigen::ArrayXd& s_array) noexcept(false);
+    BaseArray(const Eigen::ArrayXd &s_array) noexcept(false);
     /**
      * @brief Destroy the BaseArray object.
      */
@@ -61,20 +61,24 @@ public:
      * @brief Get the size of the BaseArray.
      * @return size_t
      */
-    size_t size() const { return s_array_.size(); }
+    size_t size() const {
+        return s_array_.size();
+    }
 
     /**
      * @brief Get the array of longitudinal positions.
      * @return const Eigen::ArrayXd& Array of longitudinal positions
      */
-    const Eigen::ArrayXd& s_array() const { return s_array_; }
+    const Eigen::ArrayXd &s_array() const {
+        return s_array_;
+    }
 
     /**
      * @brief Set the array of longitudinal positions.
      * @param s_array Eigen::ArrayXd to copy from; must keep the current length and be non-decreasing.
      * @throws std::invalid_argument if the length changes or s_array is not non-decreasing.
      */
-    void s_array(const Eigen::ArrayXd& s_array) noexcept(false);
+    void s_array(const Eigen::ArrayXd &s_array) noexcept(false);
 
     /**
      * @brief Get the step size between longitudinal positions.

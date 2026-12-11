@@ -55,21 +55,37 @@ public:
     virtual ~DispersionArray() = default;
 
     /// @brief Get the number of elements.
-    size_t size() const { return vector_array_.cols(); }
+    size_t size() const {
+        return vector_array_.cols();
+    }
     /// @brief Get the 6 x N matrix of vectors.
-    const egret::Matrix6Xd& vector_array() const { return vector_array_; }
+    const egret::Matrix6Xd &vector_array() const {
+        return vector_array_;
+    }
     /// @brief Get the array of horizontal dispersion [m].
-    Eigen::ArrayXd x_array() const { return vector_array_.row(0).array(); }
+    Eigen::ArrayXd x_array() const {
+        return vector_array_.row(0).array();
+    }
     /// @brief Get the array of horizontal momentum dispersion.
-    Eigen::ArrayXd px_array() const { return vector_array_.row(1).array(); }
+    Eigen::ArrayXd px_array() const {
+        return vector_array_.row(1).array();
+    }
     /// @brief Get the array of vertical dispersion [m].
-    Eigen::ArrayXd y_array() const { return vector_array_.row(2).array(); }
+    Eigen::ArrayXd y_array() const {
+        return vector_array_.row(2).array();
+    }
     /// @brief Get the array of vertical momentum dispersion.
-    Eigen::ArrayXd py_array() const { return vector_array_.row(3).array(); }
+    Eigen::ArrayXd py_array() const {
+        return vector_array_.row(3).array();
+    }
     /// @brief Get the array of longitudinal dispersion [m].
-    Eigen::ArrayXd z_array() const { return vector_array_.row(4).array(); }
+    Eigen::ArrayXd z_array() const {
+        return vector_array_.row(4).array();
+    }
     /// @brief Get the array of energy deviation derivative.
-    Eigen::ArrayXd delta_array() const { return vector_array_.row(5).array(); }
+    Eigen::ArrayXd delta_array() const {
+        return vector_array_.row(5).array();
+    }
 
     /**
      * @brief Set the 6 x N matrix of vectors.

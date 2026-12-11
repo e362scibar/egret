@@ -36,7 +36,7 @@ egret::Matrix6d egret::Drift::transfer_matrix(const double length, const egret::
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Drift::transfer_matrix_array(const double length, const double ds, const bool endpoint,
-    const egret::Vector6d &vec0) noexcept(false) {
+                                    const egret::Vector6d &vec0) noexcept(false) {
     const auto s_ary = s_array(length, ds, endpoint);
     std::vector<egret::Matrix6d> M_array;
     M_array.reserve(s_ary.size());
@@ -47,14 +47,14 @@ egret::Drift::transfer_matrix_array(const double length, const double ds, const 
 }
 
 egret::Vector6d egret::Drift::map_vector(const egret::Vector6d &vec0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                         const IntegrationMethod method) const noexcept(false) {
     (void)ds;
     (void)method;
     return eu::drift_map(vec0, length_);
 }
 
 egret::Matrix6Xd egret::Drift::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                                                const IntegrationMethod method) const noexcept(false) {
     (void)method;
     const auto s_ary = s_array(length_, ds, endpoint);
     egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());

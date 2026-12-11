@@ -31,7 +31,7 @@
 namespace egret {
     class Ring;
 }
-class egret::Ring: public egret::Element {
+class egret::Ring : public egret::Element {
 public:
     //! Factor for equilibrium emittance
     static constexpr double C_q = 3.83193864e-13;
@@ -62,8 +62,8 @@ protected:
 
 public:
     // Construct a new Ring object
-    Ring(const std::string &name, const std::vector<std::shared_ptr<Element>> &elements,
-        double energy, const std::string &info="") noexcept(false);
+    Ring(const std::string &name, const std::vector<std::shared_ptr<Element>> &elements, double energy,
+         const std::string &info = "") noexcept(false);
     /**
      * @brief Destroy the Ring object
      */
@@ -73,95 +73,130 @@ public:
      * @brief Get the beam energy in eV.
      * @return double Beam energy
      */
-    double energy() const { return energy_; }
+    double energy() const {
+        return energy_;
+    }
     /**
      * @brief Get the horizontal betatron tune.
      * @return double Horizontal betatron tune
      */
-    double tune_x() const { return tune_x_; }
+    double tune_x() const {
+        return tune_x_;
+    }
     /**
      * @brief Get the vertical betatron tune.
      * @return double Vertical betatron tune
      */
-    double tune_y() const { return tune_y_; }
+    double tune_y() const {
+        return tune_y_;
+    }
     /**
      * @brief Get the initial coordinates.
      * @return const Coordinate& Initial coordinates
      */
-    const Coordinate& cood0() const { return cood0_; }
+    const Coordinate &cood0() const {
+        return cood0_;
+    }
     /**
      * @brief Get the initial envelope.
      * @return const Envelope& Initial envelope
      */
-    const Envelope& evlp0() const { return evlp0_; }
+    const Envelope &evlp0() const {
+        return evlp0_;
+    }
     /**
      * @brief Get the initial dispersion.
      * @return const Dispersion& Initial dispersion
      */
-    const Dispersion& disp0() const { return disp0_; }
+    const Dispersion &disp0() const {
+        return disp0_;
+    }
     /**
      * @brief Get the equilibrium horizontal emittance.
      * @return double Equilibrium horizontal emittance
      */
-    double emittance_x() const { return emittance_x_; }
+    double emittance_x() const {
+        return emittance_x_;
+    }
     /**
      * @brief Get the equilibrium vertical emittance.
      * @return double Equilibrium vertical emittance
      */
-    double emittance_y() const { return emittance_y_; }
+    double emittance_y() const {
+        return emittance_y_;
+    }
     /**
      * @brief Get the horizontal damping partition number.
      * @return double Horizontal damping partition number
      */
-    double Jx() const { return Jx_; }
+    double Jx() const {
+        return Jx_;
+    }
     /**
      * @brief Get the vertical damping partition number.
      * @return double Vertical damping partition number
      */
-    double Jy() const { return Jy_; }
+    double Jy() const {
+        return Jy_;
+    }
     /**
      * @brief Get the longitudinal damping partition number.
      * @return double Longitudinal damping partition number
      */
-    double Jz() const { return Jz_; }
+    double Jz() const {
+        return Jz_;
+    }
     /**
      * @brief Get the second radiation integral I2.
      * @return double Radiation integral I2
      */
-    double I2() const { return I2_; }
+    double I2() const {
+        return I2_;
+    }
     /**
      * @brief Get the fourth radiation integral I4.
      * @return double Radiation integral I4
      */
-    double I4() const { return I4_; }
+    double I4() const {
+        return I4_;
+    }
     /**
      * @brief Get the fifth radiation integral I5 for eigenmode U.
      * @return double Radiation integral I5 for eigenmode U
      */
-    double I5u() const { return I5u_; }
+    double I5u() const {
+        return I5u_;
+    }
     /**
      * @brief Get the fifth radiation integral I5 for eigenmode V.
      * @return double Radiation integral I5 for eigenmode V
      */
-    double I5v() const { return I5v_; }
+    double I5v() const {
+        return I5v_;
+    }
     /**
      * @brief Get the fourth radiation integral I4 for eigenmode U.
      * @return double Radiation integral I4 for eigenmode U
      */
-    double I4u() const { return I4u_; }
+    double I4u() const {
+        return I4u_;
+    }
     /**
      * @brief Get the fourth radiation integral I4 for eigenmode V.
      * @return double Radiation integral I4 for eigenmode V
      */
-    double I4v() const { return I4v_; }
+    double I4v() const {
+        return I4v_;
+    }
 
     // Update the ring parameters (tunes, etc.)
-    bool update(double delta=0.0, double ds=0.1,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) noexcept(false);
+    bool update(double delta = 0.0, double ds = 0.1,
+                IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) noexcept(false);
 
     // find initial coordinates of closed orbit
-    Coordinate find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess, double ds=0.1,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    Coordinate find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess, double ds = 0.1,
+                                                       IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false);
 
     // Polymorphic clone
     std::shared_ptr<Element> clone() const noexcept(false) override;

@@ -30,9 +30,7 @@
 #include <numbers>
 
 namespace {
-    Eigen::Vector2d solve_phase_increment(
-        const Eigen::Matrix<double, 4, 2> &A,
-        const Eigen::Vector4d &b) {
+    Eigen::Vector2d solve_phase_increment(const Eigen::Matrix<double, 4, 2> &A, const Eigen::Vector4d &b) {
         return A.completeOrthogonalDecomposition().solve(b);
     }
 }
@@ -45,17 +43,13 @@ namespace {
  * @throws std::invalid_argument if input sizes are inconsistent.
  * @throws std::invalid_argument if s_array is not non-decreasing.
  */
-egret::EnvelopeArray::EnvelopeArray(
-    const std::vector<Eigen::Matrix4d> &cov_array,
-    const Eigen::ArrayXd &s_array,
-    const std::optional<std::vector<Eigen::Matrix2d>> &T_array,
-    const std::optional<Eigen::ArrayXd> &psix_array,
-    const std::optional<Eigen::ArrayXd> &psiy_array) noexcept(false):
-    BaseArray(s_array), cov_array_(cov_array),
-    T_array_(T_array.value_or(std::vector<Eigen::Matrix2d>())),
-    tau_array_(Eigen::ArrayXd::Ones(s_array.size())), U_array_(), V_array_(),
-    psix_array_(psix_array.value_or(Eigen::ArrayXd())),
-    psiy_array_(psiy_array.value_or(Eigen::ArrayXd())) {
+egret::EnvelopeArray::EnvelopeArray(const std::vector<Eigen::Matrix4d> &cov_array, const Eigen::ArrayXd &s_array,
+                                    const std::optional<std::vector<Eigen::Matrix2d>> &T_array,
+                                    const std::optional<Eigen::ArrayXd> &psix_array,
+                                    const std::optional<Eigen::ArrayXd> &psiy_array) noexcept(false)
+    : BaseArray(s_array), cov_array_(cov_array), T_array_(T_array.value_or(std::vector<Eigen::Matrix2d>())),
+      tau_array_(Eigen::ArrayXd::Ones(s_array.size())), U_array_(), V_array_(),
+      psix_array_(psix_array.value_or(Eigen::ArrayXd())), psiy_array_(psiy_array.value_or(Eigen::ArrayXd())) {
     // Check consistency of input sizes
     const auto n = size();
     if (cov_array_.size() != n) {
@@ -236,10 +230,8 @@ namespace {
      * @param dy Array of derivatives of y with respect to x.
      * @return Eigen::ArrayXd Cumulative integral values at each x.
      */
-    Eigen::ArrayXd cumulative_hermite_integral(
-        const Eigen::ArrayXd &x,
-        const Eigen::ArrayXd &y,
-        const Eigen::ArrayXd &dy) {
+    Eigen::ArrayXd cumulative_hermite_integral(const Eigen::ArrayXd &x, const Eigen::ArrayXd &y,
+                                               const Eigen::ArrayXd &dy) {
         const size_t n = x.size();
         Eigen::ArrayXd integral = Eigen::ArrayXd::Zero(n);
         if (n < 2) {
@@ -247,8 +239,8 @@ namespace {
         }
         for (size_t i = 0; i + 1 < n; ++i) {
             const double dx = x(i + 1) - x(i);
-            const double seg = dx * (0.5 * (y(i) + y(i+1)) + (dy(i) - dy(i+1)) * dx / 12.0);
-            integral(i+1) = integral(i) + seg;
+            const double seg = dx * (0.5 * (y(i) + y(i + 1)) + (dy(i) - dy(i + 1)) * dx / 12.0);
+            integral(i + 1) = integral(i) + seg;
         }
         return integral;
     }
@@ -270,7 +262,7 @@ void egret::EnvelopeArray::calc_eigenmode(const std::optional<std::vector<Eigen:
         // If T_array is not provided, estimate T from covariances
         T_array_.clear();
         T_array_.reserve(n);
-        for (const auto &cov: cov_array_) {
+        for (const auto &cov : cov_array_) {
             T_array_.push_back(Envelope::estimate_T(cov));
         }
     }
@@ -280,15 +272,15 @@ void egret::EnvelopeArray::calc_eigenmode(const std::optional<std::vector<Eigen:
     U_array_.reserve(n);
     V_array_.reserve(n);
     for (const size_t i : std::views::iota(0u, n)) {
-        const auto &cov = cov_array_[i]; // Matrix4d
-        const auto &T = T_array_[i]; // Matrix2d
+        const auto &cov = cov_array_[i];       // Matrix4d
+        const auto &T = T_array_[i];           // Matrix2d
         const auto T_s = Envelope::adjoint(T); // adjoint of T (Matrix2d)
         const double tau = std::sqrt(1.0 - T.determinant());
         const double chi = 1.0 / (2.0 * tau * tau - 1.0);
-        const auto Sxx = cov.block<2, 2>(0, 0); // Matrix2d
-        const auto Syy = cov.block<2, 2>(2, 2); // Matrix2d
+        const auto Sxx = cov.block<2, 2>(0, 0);                               // Matrix2d
+        const auto Syy = cov.block<2, 2>(2, 2);                               // Matrix2d
         const auto U = chi * (tau * tau * Sxx - T_s * Syy * T_s.transpose()); // Matrix2d
-        const auto V = chi * (tau * tau * Syy - T * Sxx * T.transpose()); // Matrix2d
+        const auto V = chi * (tau * tau * Syy - T * Sxx * T.transpose());     // Matrix2d
         tau_array_(i) = tau;
         U_array_.push_back(U);
         V_array_.push_back(V);
@@ -355,7 +347,7 @@ egret::Envelope egret::EnvelopeArray::from_s(const double s) const noexcept(fals
     const double a0 = (s1 - s) / ds;
     const double a1 = (s - s0) / ds;
     const auto cov = a0 * cov_array_[idx] + a1 * cov_array_[idx + 1]; // Matrix4d
-    const auto T = a0 * T_array_[idx] + a1 * T_array_[idx + 1]; // Matrix2d
+    const auto T = a0 * T_array_[idx] + a1 * T_array_[idx + 1];       // Matrix2d
     const double psix = a0 * psix_array_(idx) + a1 * psix_array_(idx + 1);
     const double psiy = a0 * psiy_array_(idx) + a1 * psiy_array_(idx + 1);
     return Envelope(cov, s, T, psix, psiy);
@@ -370,8 +362,8 @@ egret::Envelope egret::EnvelopeArray::from_s(const double s) const noexcept(fals
 Eigen::Matrix4d egret::EnvelopeArray::T_matrix(const size_t index) const noexcept(false) {
     check_index(index);
     Eigen::Matrix4d T_full = Eigen::Matrix4d::Identity() * tau_array_(index);
-    T_full.block<2,2>(2,0) = T_array_[index];
-    T_full.block<2,2>(0,2) = -Envelope::adjoint(T_array_[index]);
+    T_full.block<2, 2>(2, 0) = T_array_[index];
+    T_full.block<2, 2>(0, 2) = -Envelope::adjoint(T_array_[index]);
     return T_full;
 }
 
@@ -443,10 +435,8 @@ namespace {
  * @param s_array Array of longitudinal positions corresponding to each transfer matrix.
  * @return egret::EnvelopeArray Transported EnvelopeArray.
  */
-egret::EnvelopeArray egret::EnvelopeArray::transport(
-    const Envelope &evlp0,
-    const std::vector<Eigen::Matrix4d> &M_array,
-    const Eigen::ArrayXd &s_array) noexcept(false) {
+egret::EnvelopeArray egret::EnvelopeArray::transport(const Envelope &evlp0, const std::vector<Eigen::Matrix4d> &M_array,
+                                                     const Eigen::ArrayXd &s_array) noexcept(false) {
     const size_t n = M_array.size();
     if (s_array.size() != static_cast<int>(n)) {
         throw std::invalid_argument("Size of s_array does not match number of transfer matrices in M_array");
@@ -455,8 +445,8 @@ egret::EnvelopeArray egret::EnvelopeArray::transport(
     std::vector<Eigen::Matrix2d> T_array;
     cov_array.reserve(n);
     T_array.reserve(n);
-    const auto &cov0 = evlp0.cov(); // Matrix4d
-    const auto &T0 = evlp0.T(); // Matrix2d
+    const auto &cov0 = evlp0.cov();          // Matrix4d
+    const auto &T0 = evlp0.T();              // Matrix2d
     const auto T0_s = Envelope::adjoint(T0); // Matrix2d
     const double tau0 = evlp0.tau();
     const auto &U0 = evlp0.U(); // Matrix2d
@@ -468,21 +458,21 @@ egret::EnvelopeArray egret::EnvelopeArray::transport(
     Eigen::ArrayXd psix_array = Eigen::ArrayXd::Zero(n);
     Eigen::ArrayXd psiy_array = Eigen::ArrayXd::Zero(n);
     for (const auto &M : M_array) {
-        const auto cov = M * cov0 * M.transpose(); // Matrix4d
-        const auto Mxx = M.block<2,2>(0,0); // Matrix2d
-        const auto Mxy = M.block<2,2>(0,2); // Matrix2d
-        const auto Myx = M.block<2,2>(2,0); // Matrix2d
-        const auto Myy = M.block<2,2>(2,2); // Matrix2d
-        const auto Mxx_s = Envelope::adjoint(Mxx); // Matrix2d
-        const auto Mxy_s = Envelope::adjoint(Mxy); // Matrix2d
-        const auto tauMu = tau0 * Mxx - Mxy * T0; // Matrix2d
+        const auto cov = M * cov0 * M.transpose();  // Matrix4d
+        const auto Mxx = M.block<2, 2>(0, 0);       // Matrix2d
+        const auto Mxy = M.block<2, 2>(0, 2);       // Matrix2d
+        const auto Myx = M.block<2, 2>(2, 0);       // Matrix2d
+        const auto Myy = M.block<2, 2>(2, 2);       // Matrix2d
+        const auto Mxx_s = Envelope::adjoint(Mxx);  // Matrix2d
+        const auto Mxy_s = Envelope::adjoint(Mxy);  // Matrix2d
+        const auto tauMu = tau0 * Mxx - Mxy * T0;   // Matrix2d
         const auto tauMv = tau0 * Myy + Myx * T0_s; // Matrix2d
         const double tau = std::sqrt(0.5 * (tauMu.determinant() + tauMv.determinant()));
-        const auto Mu = tauMu / tau; // Matrix2d
-        const auto Mv = tauMv / tau; // Matrix2d
-        const auto Mu_s = Envelope::adjoint(Mu); // Matrix2d
-        const auto Mv_T1 = tau0 * Mxy_s + T0 * Mxx_s; // Matrix2d
-        const auto T1Mu = -tau0 * Myx + Myy * T0; // Matrix2d
+        const auto Mu = tauMu / tau;                     // Matrix2d
+        const auto Mv = tauMv / tau;                     // Matrix2d
+        const auto Mu_s = Envelope::adjoint(Mu);         // Matrix2d
+        const auto Mv_T1 = tau0 * Mxy_s + T0 * Mxx_s;    // Matrix2d
+        const auto T1Mu = -tau0 * Myx + Myy * T0;        // Matrix2d
         const auto T = 0.5 * (Mv * Mv_T1 + T1Mu * Mu_s); // Matrix2d
         const auto U = Mu * U0 * Mu.transpose();
         const auto V = Mv * V0 * Mv.transpose();
@@ -491,25 +481,11 @@ egret::EnvelopeArray egret::EnvelopeArray::transport(
         const double au1 = -0.5 * (U(0, 1) + U(1, 0));
         const double av1 = -0.5 * (V(0, 1) + V(1, 0));
         Eigen::Matrix<double, 4, 2> Au;
-        Au << 1.0, au0,
-              0.0, 1.0,
-              au0 - au1, -1.0 - au0 * au1,
-              1.0, -au1;
+        Au << 1.0, au0, 0.0, 1.0, au0 - au1, -1.0 - au0 * au1, 1.0, -au1;
         Eigen::Matrix<double, 4, 2> Av;
-        Av << 1.0, av0,
-              0.0, 1.0,
-              av0 - av1, -1.0 - av0 * av1,
-              1.0, -av1;
-        const Eigen::Vector4d Mu_vec(
-            bu0 * Mu(0, 0),
-            Mu(0, 1),
-            bu0 * bu1 * Mu(1, 0),
-            bu1 * Mu(1, 1));
-        const Eigen::Vector4d Mv_vec(
-            bv0 * Mv(0, 0),
-            Mv(0, 1),
-            bv0 * bv1 * Mv(1, 0),
-            bv1 * Mv(1, 1));
+        Av << 1.0, av0, 0.0, 1.0, av0 - av1, -1.0 - av0 * av1, 1.0, -av1;
+        const Eigen::Vector4d Mu_vec(bu0 * Mu(0, 0), Mu(0, 1), bu0 * bu1 * Mu(1, 0), bu1 * Mu(1, 1));
+        const Eigen::Vector4d Mv_vec(bv0 * Mv(0, 0), Mv(0, 1), bv0 * bv1 * Mv(1, 0), bv1 * Mv(1, 1));
         const auto bcossinu = solve_phase_increment(Au, Mu_vec);
         const auto bcossinv = solve_phase_increment(Av, Mv_vec);
         cov_array.push_back(cov);

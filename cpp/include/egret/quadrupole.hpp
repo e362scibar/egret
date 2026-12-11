@@ -54,7 +54,9 @@ protected:
      * @brief Whether the quadrupole gradient is negligible, so that the steering kick is a distributed dipole kick.
      * @return bool True if |k1| is below the threshold
      */
-    bool is_zero_gradient() const noexcept { return std::abs(k1_) < IGNORE_K1_THRESHOLD; }
+    bool is_zero_gradient() const noexcept {
+        return std::abs(k1_) < IGNORE_K1_THRESHOLD;
+    }
 
     /**
      * @brief Constant canonical force (fx, fy) in the frame rotated by the tilt that realizes the steering kick.
@@ -96,11 +98,11 @@ public:
      * @param kick_x Horizontal kick angle of the steering coil (radians)
      * @param kick_y Vertical kick angle of the steering coil (radians)
      */
-    Quadrupole(const std::string& name, const double length, const double k1,
-        const double dx=0.0, const double dy=0.0, const double ds=0.0,
-        const double tilt=0.0, const std::string &info="",
-        const double kick_x=0.0, const double kick_y=0.0) :
-        Element(name, length, 0.0, dx, dy, ds, tilt, info), k1_(k1), kick_x_(kick_x), kick_y_(kick_y) {}
+    Quadrupole(const std::string &name, const double length, const double k1, const double dx = 0.0,
+               const double dy = 0.0, const double ds = 0.0, const double tilt = 0.0, const std::string &info = "",
+               const double kick_x = 0.0, const double kick_y = 0.0)
+        : Element(name, length, 0.0, dx, dy, ds, tilt, info), k1_(k1), kick_x_(kick_x), kick_y_(kick_y) {
+    }
     /**
      * @brief Destroy the Quadrupole object
      */
@@ -110,54 +112,74 @@ public:
      * @brief Get the quadrupole strength k1.
      * @return double Quadrupole strength k1 (1/m^2)
      */
-    double k1() const { return k1_; }
+    double k1() const {
+        return k1_;
+    }
 
     /**
      * @brief Set the quadrupole strength k1.
      * @param k1 Quadrupole strength k1 (1/m^2)
      */
-    void k1(const double k1) { k1_ = k1; }
+    void k1(const double k1) {
+        k1_ = k1;
+    }
 
     /**
      * @brief Get the horizontal kick angle of the steering coil.
      * @return double Kick angle (radians)
      */
-    double kick_x() const { return kick_x_; }
+    double kick_x() const {
+        return kick_x_;
+    }
     /**
      * @brief Set the horizontal kick angle of the steering coil.
      * @param kick_x Kick angle (radians)
      */
-    void kick_x(const double kick_x) { kick_x_ = kick_x; }
+    void kick_x(const double kick_x) {
+        kick_x_ = kick_x;
+    }
     /**
      * @brief Get the vertical kick angle of the steering coil.
      * @return double Kick angle (radians)
      */
-    double kick_y() const { return kick_y_; }
+    double kick_y() const {
+        return kick_y_;
+    }
     /**
      * @brief Set the vertical kick angle of the steering coil.
      * @param kick_y Kick angle (radians)
      */
-    void kick_y(const double kick_y) { kick_y_ = kick_y; }
+    void kick_y(const double kick_y) {
+        kick_y_ = kick_y;
+    }
     /**
      * @brief Get the horizontal steering strength k0x = -kick_x / length.
      * @return double Steering strength (1/m)
      */
-    double k0x() const { return -kick_x_ / length_; }
+    double k0x() const {
+        return -kick_x_ / length_;
+    }
     /**
      * @brief Set the horizontal steering strength; sets kick_x = -k0x * length.
      * @param k0x Steering strength (1/m)
      */
-    void k0x(const double k0x) { kick_x_ = -k0x * length_; }
+    void k0x(const double k0x) {
+        kick_x_ = -k0x * length_;
+    }
     /**
      * @brief Get the vertical steering strength k0y = -kick_y / length.
      * @return double Steering strength (1/m)
      */
-    double k0y() const { return -kick_y_ / length_; }
+    double k0y() const {
+        return -kick_y_ / length_;
+    }
     /**
      * @brief Set the vertical steering strength; sets kick_y = -k0y * length.
      * @param k0y Steering strength (1/m)
      */
-    void k0y(const double k0y) { kick_y_ = -k0y * length_; }
+    void k0y(const double k0y) {
+        kick_y_ = -k0y * length_;
+    }
 
     /**
      * @brief Set the steering coil kick angles. A kick that is std::nullopt is left unchanged.
@@ -170,7 +192,9 @@ public:
      * @brief Rotation matrix of the quadrupole acting on (x, y) and (px, py).
      * @return egret::Matrix6d 6x6 rotation matrix
      */
-    egret::Matrix6d rotation_matrix() const noexcept { return util::rotation6(tilt_); }
+    egret::Matrix6d rotation_matrix() const noexcept {
+        return util::rotation6(tilt_);
+    }
 
     /**
      * @brief Transfer matrix (Jacobian of the map at cood0) of the quadrupole.
@@ -179,8 +203,9 @@ public:
      * @param method Integration method (not used)
      * @return egret::Matrix6d 6x6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds=0.1,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1,
+                                    IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Transfer matrices along the quadrupole.
@@ -191,9 +216,8 @@ public:
      * @return Matrices and the positions s (m)
      */
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0,
-        double ds=0.1, bool endpoint = false,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1, bool endpoint = false,
+                          IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
 
     /**
      * @brief Canonical map of the quadrupole.
@@ -202,8 +226,9 @@ public:
      * @param method Integration method (not used)
      * @return egret::Vector6d Canonical vector at the end of the quadrupole
      */
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds=0.1,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
+                               IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     /**
      * @brief Canonical map array along the quadrupole.
@@ -213,11 +238,14 @@ public:
      * @param method Integration method (not used)
      * @return egret::Matrix6Xd Canonical vectors, shape (6, N)
      */
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds=0.1, bool endpoint=true,
-        IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true,
+                                      IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+        noexcept(false) override;
 
     // Polymorphic clone
-    std::shared_ptr<Element> clone() const override { return std::make_shared<Quadrupole>(*this); }
+    std::shared_ptr<Element> clone() const override {
+        return std::make_shared<Quadrupole>(*this);
+    }
 
     /**
      * @brief Calculate radiation integrals contribution through the quadrupole element.
@@ -230,12 +258,12 @@ public:
      *         Radiation integrals (I1, I2, I3, I4, I5, I6)
      */
     std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
-        double ds=0.1, IntegrationMethod method=IntegrationMethod::SYMPLECTIC4) const override{
-        (void)cood0; // unused parameter
-        (void)evlp0; // unused parameter
-        (void)disp0; // unused parameter
-        (void)ds; // unused parameter
+    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
+                        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override {
+        (void)cood0;  // unused parameter
+        (void)evlp0;  // unused parameter
+        (void)disp0;  // unused parameter
+        (void)ds;     // unused parameter
         (void)method; // unused parameter
         return std::make_tuple(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }

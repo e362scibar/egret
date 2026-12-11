@@ -52,7 +52,7 @@ namespace {
      * @return Final canonical vector and 6x6 Jacobian.
      */
     std::pair<egret::Vector6d, egret::Matrix6d> linear_step(const egret::Vector6d &vec0, const double length,
-        const Complex &k0, const Complex &k1) noexcept {
+                                                            const Complex &k0, const Complex &k1) noexcept {
         const double tilt = HALF * std::arg(k1);
         const double kabs = std::abs(k1);
         const Complex force = -k0 * std::exp(Complex(0.0, -tilt));
@@ -65,7 +65,8 @@ namespace {
         egret::util::PlaneStrength strength_y;
         strength_y.k = -kabs;
         strength_y.f = force.imag();
-        const auto map = egret::util::linear_magnet_map(rel, Eigen::ArrayXd::Constant(1, length), strength_x, strength_y, tilt);
+        const auto map =
+            egret::util::linear_magnet_map(rel, Eigen::ArrayXd::Constant(1, length), strength_x, strength_y, tilt);
         egret::Vector6d vec1 = map.vectors.col(0);
         vec1(egret::IDX_X) += vec0(egret::IDX_X);
         vec1(egret::IDX_Y) += vec0(egret::IDX_Y);
@@ -75,7 +76,8 @@ namespace {
 } // namespace
 
 egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_midpoint_method(const egret::Vector6d &vec0,
-    const double ds, const bool tmat_flag) const {
+                                                                                         const double ds,
+                                                                                         const bool tmat_flag) const {
     const auto [k0_a, k1_a] = get_k(Coordinate(vec0));
     const auto vec1 = linear_step(vec0, ds, k0_a, k1_a).first;
     const auto [k0_b, k1_b] = get_k(Coordinate(vec1));
@@ -84,7 +86,8 @@ egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_midpoin
 }
 
 egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_rk4_method(const egret::Vector6d &vec0,
-    const double ds, const bool tmat_flag) const {
+                                                                                    const double ds,
+                                                                                    const bool tmat_flag) const {
     const auto [k0_a, k1_a] = get_k(Coordinate(vec0));
     const auto vec1 = linear_step(vec0, HALF * ds, k0_a, k1_a).first;
     const auto [k0_b, k1_b] = get_k(Coordinate(vec1));
@@ -98,8 +101,9 @@ egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_rk4_met
     return {tmat_flag ? std::optional<egret::Matrix6d>(tmat) : std::nullopt, vec4};
 }
 
-egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplectic1_method(const egret::Vector6d &vec0,
-    const double ds, const bool tmat_flag) const {
+egret::NonlinearMultipole::StepResult
+egret::NonlinearMultipole::step_by_symplectic1_method(const egret::Vector6d &vec0, const double ds,
+                                                      const bool tmat_flag) const {
     const auto [k0, k1] = get_k(Coordinate(vec0));
     egret::Vector6d vec1 = vec0;
     vec1(egret::IDX_PX) -= k0.real() * ds;
@@ -113,8 +117,9 @@ egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplec
     return {tmat, vec1};
 }
 
-egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplectic2_method(const egret::Vector6d &vec0,
-    const double ds, const bool tmat_flag) const {
+egret::NonlinearMultipole::StepResult
+egret::NonlinearMultipole::step_by_symplectic2_method(const egret::Vector6d &vec0, const double ds,
+                                                      const bool tmat_flag) const {
     const double ds_half = HALF * ds;
     egret::Vector6d vec1 = vec0;
     vec1(egret::IDX_X) += vec1(egret::IDX_PX) * ds_half;
@@ -131,8 +136,9 @@ egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplec
     return {tmat, vec1};
 }
 
-egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplectic4_method(const egret::Vector6d &vec0,
-    const double ds, const bool tmat_flag) const {
+egret::NonlinearMultipole::StepResult
+egret::NonlinearMultipole::step_by_symplectic4_method(const egret::Vector6d &vec0, const double ds,
+                                                      const bool tmat_flag) const {
     const double ds_1 = ds / (TWO - std::pow(TWO, YOSHIDA_EXPONENT));
     const double ds_0 = ds - TWO * ds_1;
     const auto [tmat1, vec1] = step_by_symplectic2_method(vec0, ds_1, tmat_flag);
@@ -147,7 +153,8 @@ egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_symplec
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
-    const bool endpoint, const IntegrationMethod method) const noexcept(false) {
+                                                 const bool endpoint, const IntegrationMethod method) const
+    noexcept(false) {
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
     egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
@@ -165,13 +172,14 @@ egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate>
 }
 
 egret::Matrix6d egret::NonlinearMultipole::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                                           const IntegrationMethod method) const noexcept(false) {
     const auto [tmat_list, s_ary] = transfer_matrix_array(cood0, ds, true, method);
     return tmat_list.back();
 }
 
 egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector6d &vec0, const double ds,
-    const bool endpoint, const IntegrationMethod method) const noexcept(false) {
+                                                             const bool endpoint, const IntegrationMethod method) const
+    noexcept(false) {
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
     egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
     egret::Vector6d vec = vec0;
@@ -185,7 +193,7 @@ egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector
 }
 
 egret::Vector6d egret::NonlinearMultipole::map_vector(const egret::Vector6d &vec0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                                      const IntegrationMethod method) const noexcept(false) {
     const Eigen::ArrayXd s_ary = Element::s_array(ds, true);
     return map_vector_array(vec0, ds, true, method).col(s_ary.size() - 1);
 }

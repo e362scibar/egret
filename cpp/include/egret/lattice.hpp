@@ -31,12 +31,11 @@
 namespace egret {
     class Lattice;
 }
-class egret::Lattice: public egret::Element {
+class egret::Lattice : public egret::Element {
 public:
     // Construct a new Lattice object
-    Lattice(const std::string &name, const std::vector<std::shared_ptr<Element>> &elements,
-        double dx=0.0, double dy=0.0, double ds=0.0,
-        double tilt=0.0, const std::string &info="") noexcept(false);
+    Lattice(const std::string &name, const std::vector<std::shared_ptr<Element>> &elements, double dx = 0.0,
+            double dy = 0.0, double ds = 0.0, double tilt = 0.0, const std::string &info = "") noexcept(false);
     /**
      * @brief Destroy the Lattice object
      */

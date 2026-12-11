@@ -29,7 +29,8 @@
 #include <algorithm>
 #include <stdexcept>
 
-egret::DispersionArray::DispersionArray(const egret::Matrix6Xd &vector_array, const Eigen::ArrayXd &s_array) noexcept(false)
+egret::DispersionArray::DispersionArray(const egret::Matrix6Xd &vector_array,
+                                        const Eigen::ArrayXd &s_array) noexcept(false)
     : BaseArray(s_array), vector_array_(vector_array) {
     if (s_array_.size() != vector_array_.cols()) {
         throw std::invalid_argument("Size of s_array does not match number of columns in vector_array");

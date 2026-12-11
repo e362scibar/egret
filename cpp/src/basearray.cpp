@@ -37,8 +37,7 @@
  * @throws std::invalid_argument if input sizes are inconsistent.
  * @throws std::invalid_argument if s_array is not non-decreasing.
  */
-egret::BaseArray::BaseArray(const Eigen::ArrayXd& s_array) noexcept(false):
-    s_array_(s_array){
+egret::BaseArray::BaseArray(const Eigen::ArrayXd &s_array) noexcept(false) : s_array_(s_array) {
     // Check s_array is non-decreasing
     if (!std::is_sorted(s_array_.data(), s_array_.data() + s_array_.size())) {
         throw std::invalid_argument("s_array must be non-decreasing");
@@ -62,7 +61,7 @@ void egret::BaseArray::check_length(const Eigen::Index n, const char *name) cons
  * @param s_array Eigen::ArrayXd to copy from; must keep the current length and be non-decreasing.
  * @throws std::invalid_argument if the length changes or s_array is not non-decreasing.
  */
-void egret::BaseArray::s_array(const Eigen::ArrayXd& s_array) noexcept(false) {
+void egret::BaseArray::s_array(const Eigen::ArrayXd &s_array) noexcept(false) {
     if (s_array.size() != s_array_.size()) {
         throw std::invalid_argument("s_array must keep its current length");
     }

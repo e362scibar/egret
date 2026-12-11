@@ -51,11 +51,9 @@ protected:
 
 public:
     // Constructor
-    Envelope(
-        const Eigen::Matrix4d &cov = Eigen::Matrix4d::Identity(),
-        double s = 0.,
-        const std::optional<const Eigen::Matrix2d> &T = std::nullopt,
-        double psix = 0., double psiy = 0.) noexcept(false);
+    Envelope(const Eigen::Matrix4d &cov = Eigen::Matrix4d::Identity(), double s = 0.,
+             const std::optional<const Eigen::Matrix2d> &T = std::nullopt, double psix = 0.,
+             double psiy = 0.) noexcept(false);
     /**
      * @brief Destroy the Envelope object.
      */
@@ -65,109 +63,147 @@ public:
      * @brief Get the covariance matrix of the envelope.
      * @return const Eigen::Matrix4d& Covariance matrix.
      */
-    const Eigen::Matrix4d& cov() const { return cov_; }
+    const Eigen::Matrix4d &cov() const {
+        return cov_;
+    }
     /**
      * @brief Get the longitudinal position of the envelope.
      * @return double Longitudinal position.
      */
-    double s() const { return s_; }
+    double s() const {
+        return s_;
+    }
     /**
      * @brief Get the coordinate transformation matrix for eigenmode.
      * @return const Eigen::Matrix2d& Transformation matrix.
      */
-    const Eigen::Matrix2d& T() const { return T_; }
+    const Eigen::Matrix2d &T() const {
+        return T_;
+    }
     /**
      * @brief Get the factor for eigenmode normalization.
      * @return double Normalization factor.
      */
-    double tau() const { return tau_; }
+    double tau() const {
+        return tau_;
+    }
     /**
      * @brief Get the U matrix for eigenmode parameters.
      * @return const Eigen::Matrix2d& U matrix.
      */
-    const Eigen::Matrix2d& U() const { return U_; }
+    const Eigen::Matrix2d &U() const {
+        return U_;
+    }
     /**
      * @brief Get the V matrix for eigenmode parameters.
      * @return const Eigen::Matrix2d& V matrix.
      */
-    const Eigen::Matrix2d& V() const { return V_; }
+    const Eigen::Matrix2d &V() const {
+        return V_;
+    }
 
     /**
      * @brief Get the beta function in the x direction.
      * @return double beta_x
      */
-    double bx() const { return cov_(0,0); }
+    double bx() const {
+        return cov_(0, 0);
+    }
     /**
      * @brief Get the alpha function in the x direction.
      * @return double alpha_x
      */
-    double ax() const { return -0.5 * (cov_(0,1) + cov_(1,0)); }
+    double ax() const {
+        return -0.5 * (cov_(0, 1) + cov_(1, 0));
+    }
     /**
      * @brief Get the gamma function in the x direction.
      * @return double gamma_x
      */
-    double gx() const { return cov_(1,1); }
+    double gx() const {
+        return cov_(1, 1);
+    }
     /**
      * @brief Get the beta function in the y direction.
      * @return double beta_y
      */
-    double by() const { return cov_(2,2); }
+    double by() const {
+        return cov_(2, 2);
+    }
     /**
      * @brief Get the alpha function in the y direction.
      * @return double alpha_y
      */
-    double ay() const { return -0.5 * (cov_(2,3) + cov_(3,2)); }
+    double ay() const {
+        return -0.5 * (cov_(2, 3) + cov_(3, 2));
+    }
     /**
      * @brief Get the gamma function in the y direction.
      * @return double gamma_y
      */
-    double gy() const { return cov_(3,3); }
+    double gy() const {
+        return cov_(3, 3);
+    }
     /**
      * @brief Get the beta function in the eigenmode U.
      * @return double beta_u
      */
-    double bu() const { return U_(0,0); }
+    double bu() const {
+        return U_(0, 0);
+    }
     /**
      * @brief Get the alpha function in the eigenmode U.
      * @return double alpha_u
      */
-    double au() const { return -0.5 * (U_(0,1) + U_(1,0)); }
+    double au() const {
+        return -0.5 * (U_(0, 1) + U_(1, 0));
+    }
     /**
      * @brief Get the gamma function in the eigenmode U.
      * @return double gamma_u
      */
-    double gu() const { return U_(1,1); }
+    double gu() const {
+        return U_(1, 1);
+    }
     /**
      * @brief Get the beta function in the eigenmode V.
      * @return double beta_v
      */
-    double bv() const { return V_(0,0); }
+    double bv() const {
+        return V_(0, 0);
+    }
     /**
      * @brief Get the alpha function in the eigenmode V.
      * @return double alpha_v
      */
-    double av() const { return -0.5 * (V_(0,1) + V_(1,0)); }
+    double av() const {
+        return -0.5 * (V_(0, 1) + V_(1, 0));
+    }
     /**
      * @brief Get the gamma function in the eigenmode V.
      * @return double gamma_v
      */
-    double gv() const { return V_(1,1); }
+    double gv() const {
+        return V_(1, 1);
+    }
     /**
      * @brief Get the horizontal betatron phase. (Eigenmode U)
      */
-    double psix() const { return psix_; }
+    double psix() const {
+        return psix_;
+    }
     /**
      * @brief Get the vertical betatron phase. (Eigenmode V)
      */
-    double psiy() const { return psiy_; }
+    double psiy() const {
+        return psiy_;
+    }
 
     // Helper to get the adjoint
-    static Eigen::Matrix2d adjoint(const Eigen::Matrix2d& M) noexcept;
+    static Eigen::Matrix2d adjoint(const Eigen::Matrix2d &M) noexcept;
 
     // Calculate eigenmode parameters
-    void calc_eigenmode(
-        const std::optional<const Eigen::Matrix2d> &T = std::nullopt)
-        noexcept(false);
+    void calc_eigenmode(const std::optional<const Eigen::Matrix2d> &T = std::nullopt) noexcept(false);
 
     // Estimate T matrix from covariance matrix
     static Eigen::Matrix2d estimate_T(const Eigen::Matrix4d &cov) noexcept(false);

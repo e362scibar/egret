@@ -39,8 +39,7 @@ namespace eu = egret::util;
  * @param endpoint Whether to include the endpoint
  * @return Eigen::ArrayXd Array of s values
  */
-Eigen::ArrayXd egret::Element::s_array(const double length, const double ds,
-    const bool endpoint) noexcept(false) {
+Eigen::ArrayXd egret::Element::s_array(const double length, const double ds, const bool endpoint) noexcept(false) {
     const double abs_len = std::abs(length);
     const double abs_ds = std::abs(ds);
     if ((abs_len > abs_ds) || (endpoint && (abs_len > 0.0))) {
@@ -65,7 +64,7 @@ Eigen::ArrayXd egret::Element::s_array(const double length, const double ds,
  * @throws std::runtime_error always in the base class.
  */
 egret::Vector6d egret::Element::map_vector(const egret::Vector6d &vec0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                                           const IntegrationMethod method) const noexcept(false) {
     throw std::runtime_error("Element::map_vector: not implemented in the base class.");
 }
 
@@ -79,7 +78,7 @@ egret::Vector6d egret::Element::map_vector(const egret::Vector6d &vec0, const do
  * @throws std::runtime_error always in the base class.
  */
 egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                                                  const IntegrationMethod method) const noexcept(false) {
     throw std::runtime_error("Element::map_vector_array: not implemented in the base class.");
 }
 
@@ -92,7 +91,7 @@ egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, c
  * @param method Integration method
  */
 void egret::Element::propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp,
-    const double ds, const IntegrationMethod method) const noexcept(false) {
+                                    const double ds, const IntegrationMethod method) const noexcept(false) {
     const egret::Matrix6d M = transfer_matrix(cood, ds, method);
     const egret::Vector6d vec_out = map_vector(cood.vector(), ds, method);
     if (evlp) {
@@ -115,13 +114,12 @@ void egret::Element::propagate_leaf(Coordinate &cood, std::optional<Envelope> &e
  * @return Coordinate, envelope, and dispersion arrays.
  */
 std::tuple<std::optional<egret::CoordinateArray>, std::optional<egret::EnvelopeArray>,
-    std::optional<egret::DispersionArray>>
+           std::optional<egret::DispersionArray>>
 egret::Element::propagate_leaf_array(const Coordinate &cood, const std::optional<Envelope> &evlp,
-    const std::optional<Dispersion> &disp, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                                     const std::optional<Dispersion> &disp, const double ds, const bool endpoint,
+                                     const IntegrationMethod method) const noexcept(false) {
     const auto [M_array, s_ary] = transfer_matrix_array(cood, ds, endpoint, method);
-    const auto cood_array = CoordinateArray(map_vector_array(cood.vector(), ds, endpoint, method),
-                                            s_ary + cood.s());
+    const auto cood_array = CoordinateArray(map_vector_array(cood.vector(), ds, endpoint, method), s_ary + cood.s());
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     if (evlp) {
         std::vector<Eigen::Matrix4d> M4_array;
@@ -149,9 +147,8 @@ egret::Element::propagate_leaf_array(const Coordinate &cood, const std::optional
  * @param method Integration method
  * @return egret::Matrix6d Transfer matrix of the element
  */
-egret::Matrix6d egret::Element::transfer_matrix(
-    const std::optional<Coordinate> &cood0,
-    const double ds, const IntegrationMethod method) const noexcept(false) {
+egret::Matrix6d egret::Element::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds,
+                                                const IntegrationMethod method) const noexcept(false) {
     egret::Matrix6d M = egret::Matrix6d::Identity();
     if (!elements_) {
         // Default: identity matrix
@@ -177,10 +174,8 @@ egret::Matrix6d egret::Element::transfer_matrix(
  * @return std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd> Array of transfer matrices and s array
  */
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-egret::Element::transfer_matrix_array(
-    const std::optional<Coordinate> &cood0,
-    const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+egret::Element::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds, const bool endpoint,
+                                      const IntegrationMethod method) const noexcept(false) {
     if (!elements_) {
         // Default: identity matrix array
         //Eigen::ArrayXd s_array = this->s_array(ds, endpoint);
@@ -195,10 +190,10 @@ egret::Element::transfer_matrix_array(
     egret::Matrix6d M = egret::Matrix6d::Identity();
     Eigen::ArrayXd s_array;
     std::vector<egret::Matrix6d> M_array;
-    for (const auto &elem: *elements_) {
+    for (const auto &elem : *elements_) {
         const auto [M_sub_array, s_sub_array] = elem->transfer_matrix_array(cood, ds, false, method);
         for (const auto &M_sub : M_sub_array) {
-            M_array.push_back(M_sub * M);  // include the transfer matrix accumulated upstream
+            M_array.push_back(M_sub * M); // include the transfer matrix accumulated upstream
         }
         const size_t prev_size = s_array.size();
         const size_t sub_size = s_sub_array.size();
@@ -224,9 +219,8 @@ egret::Element::transfer_matrix_array(
  * @param method Integration method
  * @return egret::Vector6d Additive dispersion vector
  */
-egret::Vector6d egret::Element::dispersion(
-    const std::optional<Coordinate> &cood0,
-    const double ds, const IntegrationMethod method) const noexcept(false) {
+egret::Vector6d egret::Element::dispersion(const std::optional<Coordinate> &cood0, const double ds,
+                                           const IntegrationMethod method) const noexcept(false) {
     if (!elements_) {
         // Leaf element: delta column of the transfer matrix without the trivial delta entry
         return eu::additive_dispersion(transfer_matrix(cood0, ds, method));
@@ -252,9 +246,10 @@ egret::Vector6d egret::Element::dispersion(
  * @param method Integration method
  * @return std::tuple<egret::Matrix6Xd, Eigen::ArrayXd> Array of additive dispersion vectors and s array
  */
-std::tuple<egret::Matrix6Xd, Eigen::ArrayXd>
-egret::Element::dispersion_array(const std::optional<Coordinate> &cood0,
-    const double ds, const bool endpoint, const IntegrationMethod method) const noexcept(false) {
+std::tuple<egret::Matrix6Xd, Eigen::ArrayXd> egret::Element::dispersion_array(const std::optional<Coordinate> &cood0,
+                                                                              const double ds, const bool endpoint,
+                                                                              const IntegrationMethod method) const
+    noexcept(false) {
     if (!elements_) {
         // Leaf element: delta columns of the transfer matrices without the trivial delta entry
         const auto [tmat_array, s_leaf] = transfer_matrix_array(cood0, ds, endpoint, method);
@@ -282,7 +277,8 @@ egret::Element::dispersion_array(const std::optional<Coordinate> &cood0,
             disp_upstream_array.col(i) = tmat_array[i] * disp->vector();
         }
         if (ds_ != 0.0) {
-            const auto [cood_sub, evlp_sub, disp_sub] = elem->transfer_array(cood, std::nullopt, std::nullopt, ds, false, method);
+            const auto [cood_sub, evlp_sub, disp_sub] =
+                elem->transfer_array(cood, std::nullopt, std::nullopt, ds, false, method);
             cood_track.append(cood_sub);
         }
         disp_array.append(DispersionArray(disp_sub_array + disp_upstream_array, s_sub_array + s));
@@ -319,13 +315,15 @@ egret::Element::dispersion_array(const std::optional<Coordinate> &cood0,
  */
 std::tuple<egret::Coordinate, std::optional<egret::Envelope>, std::optional<egret::Dispersion>>
 egret::Element::transfer(const Coordinate &cood0, const std::optional<Envelope> &evlp0,
-    const std::optional<Dispersion> &disp0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+                         const std::optional<Dispersion> &disp0, const double ds, const IntegrationMethod method) const
+    noexcept(false) {
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+    std::optional<Envelope> evlp =
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp =
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
     if (elements_) {
         for (const auto &elem : *elements_) {
             std::tie(cood, evlp, disp) = elem->transfer(cood, evlp, disp, ds, method);
@@ -355,16 +353,17 @@ egret::Element::transfer(const Coordinate &cood0, const std::optional<Envelope> 
 * @param method Integration method
 * @return std::tuple of CoordinateArray, EnvelopeArray, DispersionArray
 */
-std::tuple<egret::CoordinateArray, std::optional<egret::EnvelopeArray>,
-    std::optional<egret::DispersionArray>>
+std::tuple<egret::CoordinateArray, std::optional<egret::EnvelopeArray>, std::optional<egret::DispersionArray>>
 egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Envelope> &evlp0,
-    const std::optional<Dispersion> &disp0, const double ds, const bool endpoint,
-    const IntegrationMethod method) const noexcept(false) {
+                               const std::optional<Dispersion> &disp0, const double ds, const bool endpoint,
+                               const IntegrationMethod method) const noexcept(false) {
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+    std::optional<Envelope> evlp =
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp =
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
     std::optional<CoordinateArray> cood_array = std::nullopt;
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     std::optional<DispersionArray> disp_array = std::nullopt;
@@ -440,8 +439,8 @@ egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Enve
  * @return std::tuple<double, double, double, double, double, double> Radiation integrals (I2, I4, I5u, I5v, I4u, I4v)
  */
 std::tuple<double, double, double, double, double, double>
-egret::Element::radiation_integrals(const Coordinate &cood0, const Envelope &evlp0,
-    const Dispersion &disp0, const double ds, const IntegrationMethod method) const noexcept(false) {
+egret::Element::radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
+                                    const double ds, const IntegrationMethod method) const noexcept(false) {
     if (!elements_) {
         // Default: zero radiation integrals
         //return std::make_tuple(0., 0., 0., 0., 0., 0.);
@@ -478,8 +477,7 @@ egret::Element::radiation_integrals(const Coordinate &cood0, const Envelope &evl
  * @param s Global s position
  * @return std::tuple<const Element&, double> Tuple of the element reference and local s.
  */
-std::tuple<const egret::Element&, double>
-egret::Element::get_element_from_s(const double s) const noexcept(false) {
+std::tuple<const egret::Element &, double> egret::Element::get_element_from_s(const double s) const noexcept(false) {
     if (s < 0. || s > length_) {
         throw std::out_of_range("s is out of range in this element.");
     }
@@ -506,9 +504,8 @@ egret::Element::get_element_from_s(const double s) const noexcept(false) {
  * @param method Integration method
  * @return egret::Matrix6d Transfer matrix from position s to the end of the element
  */
-egret::Matrix6d egret::Element::transfer_matrix_from_s(const double s,
-    const egret::Coordinate &cood0, const double ds,
-    const IntegrationMethod method) const noexcept(false) {
+egret::Matrix6d egret::Element::transfer_matrix_from_s(const double s, const egret::Coordinate &cood0, const double ds,
+                                                       const IntegrationMethod method) const noexcept(false) {
     if (s < 0. || s > length_) {
         throw std::out_of_range("s is out of range in this element.");
     }
@@ -521,13 +518,12 @@ egret::Matrix6d egret::Element::transfer_matrix_from_s(const double s,
         for (const auto &elem : *elements_) {
             if (s >= s_accum && s < s_accum + elem->length()) {
                 M_total = elem->transfer_matrix_from_s(s - s_accum, cood, ds, method);
-                std::tie(cood, std::ignore, std::ignore) = elem->transfer_from_s(s - s_accum,
-                    cood, std::nullopt, std::nullopt, ds, method);
+                std::tie(cood, std::ignore, std::ignore) =
+                    elem->transfer_from_s(s - s_accum, cood, std::nullopt, std::nullopt, ds, method);
             } else if (s < s_accum) {
                 const auto M = elem->transfer_matrix(cood, ds, method); // Matrix6d
                 M_total = M * M_total;
-                std::tie(cood, std::ignore, std::ignore) = elem->transfer(cood,
-                    std::nullopt, std::nullopt, ds, method);
+                std::tie(cood, std::ignore, std::ignore) = elem->transfer(cood, std::nullopt, std::nullopt, ds, method);
             }
             s_accum += elem->length();
         }
@@ -562,17 +558,19 @@ std::shared_ptr<egret::Element> egret::Element::partial_element_from_s(const dou
  * @return std::tuple<egret::Coordinate, std::optional<egret::Envelope>, std::optional<egret::Dispersion>> Transfer results
  */
 std::tuple<egret::Coordinate, std::optional<egret::Envelope>, std::optional<egret::Dispersion>>
-egret::Element::transfer_from_s(const double s, const Coordinate &cood0,
-    const std::optional<Envelope> &evlp0, const std::optional<Dispersion> &disp0,
-    const double ds, const IntegrationMethod method) const noexcept(false) {
+egret::Element::transfer_from_s(const double s, const Coordinate &cood0, const std::optional<Envelope> &evlp0,
+                                const std::optional<Dispersion> &disp0, const double ds,
+                                const IntegrationMethod method) const noexcept(false) {
     if (s < 0. || s > length_) {
         throw std::out_of_range("s is out of range in this element.");
     }
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+    std::optional<Envelope> evlp =
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp =
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
     if (elements_) {
         double s_accum = 0.;
         for (const auto &elem : *elements_) {
@@ -611,17 +609,19 @@ egret::Element::transfer_from_s(const double s, const Coordinate &cood0,
  * @return std::tuple<egret::CoordinateArray, std::optional<egret::EnvelopeArray>, std::optional<egret::DispersionArray>> Transfer results
  */
 std::tuple<egret::CoordinateArray, std::optional<egret::EnvelopeArray>, std::optional<egret::DispersionArray>>
-egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
-    const std::optional<Envelope> &evlp0, const std::optional<Dispersion> &disp0,
-    const double ds, const bool endpoint, const IntegrationMethod method) const noexcept(false) {
+egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0, const std::optional<Envelope> &evlp0,
+                                      const std::optional<Dispersion> &disp0, const double ds, const bool endpoint,
+                                      const IntegrationMethod method) const noexcept(false) {
     if (s < 0. || s > length_) {
         throw std::out_of_range("s is out of range in this element.");
     }
     Coordinate cood = eu::drift_coordinate(cood0, ds_);
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
-    std::optional<Envelope> evlp = evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
-    std::optional<Dispersion> disp = disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+    std::optional<Envelope> evlp =
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+    std::optional<Dispersion> disp =
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
     auto cood_array = CoordinateArray(egret::Matrix6Xd(egret::STATE_DIM, 0), Eigen::ArrayXd());
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     std::optional<DispersionArray> disp_array = std::nullopt;
@@ -629,7 +629,8 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
         double s0 = 0.;
         for (const auto &elem : *elements_) {
             if (s >= s0 && s < s0 + elem->length()) {
-                const auto [cood_sub, evlp_sub, disp_sub] = elem->transfer_array_from_s(s - s0, cood, evlp, disp, ds, false, method);
+                const auto [cood_sub, evlp_sub, disp_sub] =
+                    elem->transfer_array_from_s(s - s0, cood, evlp, disp, ds, false, method);
                 cood_array.append(cood_sub);
                 if (evlp_sub) {
                     if (evlp_array) {
@@ -695,7 +696,8 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
     } else {
         const auto elem = partial_element_from_s(s);
         std::optional<CoordinateArray> cood_leaf;
-        std::tie(cood_leaf, evlp_array, disp_array) = elem->propagate_leaf_array(cood, evlp, disp, ds, endpoint, method);
+        std::tie(cood_leaf, evlp_array, disp_array) =
+            elem->propagate_leaf_array(cood, evlp, disp, ds, endpoint, method);
         cood_array = *cood_leaf;
     }
     cood_array.x_array(cood_array.x_array() + dx_);
@@ -719,7 +721,8 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0,
  */
 double egret::Element::simpson_integration(const Eigen::ArrayXd &y_array, const double dx) noexcept(false) {
     const size_t n = y_array.size();
-    if (n < 2) throw std::runtime_error("Need at least 2 points.");
+    if (n < 2)
+        throw std::runtime_error("Need at least 2 points.");
     // n == 2 --> trapezoidal rule
     if (n == 2) {
         return dx * 0.5 * (y_array[0] + y_array[1]);
@@ -727,22 +730,22 @@ double egret::Element::simpson_integration(const Eigen::ArrayXd &y_array, const 
     // n is odd --> 1/3 rule
     if ((n - 1) % 2 == 0) {
         // I = dx/3 * (y0 + yn + 4*(odd index) + 2*(even index, except both ends))
-        const auto odd = y_array(Eigen::seq(1, n-2, 2));
-        const auto even = y_array(Eigen::seq(2, n-3, 2));
-        return dx/3.0 * (y_array[0] + y_array[n-1] + 4.0 * odd.sum() + 2.0 * even.sum());
+        const auto odd = y_array(Eigen::seq(1, n - 2, 2));
+        const auto even = y_array(Eigen::seq(2, n - 3, 2));
+        return dx / 3.0 * (y_array[0] + y_array[n - 1] + 4.0 * odd.sum() + 2.0 * even.sum());
     }
     // n is even --> 1/3 rule up to n-3, and 3/8 rule for last 4 points
     int m = n - 4; // 1/3 rule end index
     double I = 0.;
     // 1/3 rule part
     if (m > 0) {
-        const auto odd = y_array(Eigen::seq(1, m-1, 2));
-        const auto even = y_array(Eigen::seq(2, m-2, 2));
-        I += dx/3.0 * (y_array[0] + y_array[m] + 4.0 * odd.sum() + 2.0 * even.sum());
+        const auto odd = y_array(Eigen::seq(1, m - 1, 2));
+        const auto even = y_array(Eigen::seq(2, m - 2, 2));
+        I += dx / 3.0 * (y_array[0] + y_array[m] + 4.0 * odd.sum() + 2.0 * even.sum());
     }
     // 3/8 rule part
     // I = 3*dx/8 * (y0 + 3*y1 + 3*y2 + y3)
-    I += 3.0*dx/8.0 * (y_array[m] + 3.0 * y_array[m+1] + 3.0 * y_array[m+2] + y_array[m+3]);
+    I += 3.0 * dx / 8.0 * (y_array[m] + 3.0 * y_array[m + 1] + 3.0 * y_array[m + 2] + y_array[m + 3]);
     return I;
 }
 
@@ -778,7 +781,7 @@ std::shared_ptr<egret::Element> egret::Element::get_element(const std::vector<si
  * @throws std::out_of_range if indices are out of range
  */
 void egret::Element::set_element(const std::vector<size_t> &indices,
-    std::shared_ptr<egret::Element> &new_element) noexcept(false) {
+                                 std::shared_ptr<egret::Element> &new_element) noexcept(false) {
     if (!elements_) {
         throw std::runtime_error("This element does not have child elements.");
     }
@@ -818,8 +821,7 @@ double egret::Element::get_s(const std::vector<size_t> &indices) const noexcept(
         s += elements_->at(i)->length();
     }
     if (indices.size() > 1) {
-        s += elements_->at(index)->get_s(
-            std::vector<size_t>(indices.begin() + 1, indices.end()));
+        s += elements_->at(index)->get_s(std::vector<size_t>(indices.begin() + 1, indices.end()));
     }
     return s;
 }
@@ -830,8 +832,8 @@ double egret::Element::get_s(const std::vector<size_t> &indices) const noexcept(
  * @return std::vector<std::vector<size_t>> Vector of indices of matching elements
  * @throws std::runtime_error if this element does not have child elements
  */
-std::vector<std::vector<size_t>> egret::Element::find_index(
-    const std::vector<std::string> &names) const noexcept(false) {
+std::vector<std::vector<size_t>> egret::Element::find_index(const std::vector<std::string> &names) const
+    noexcept(false) {
     if (!elements_) {
         throw std::runtime_error("This element does not have child elements.");
     }
