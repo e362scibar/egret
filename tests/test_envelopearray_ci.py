@@ -92,6 +92,15 @@ def test_from_s_returns_the_envelope_at_the_point(backend):
     assert_close(env.cov, 0.5 * (COV[0] + COV[1]), atol=1.0e-12)
 
 
+@pytest.mark.parametrize("end", [0, -1])
+def test_from_s_tolerates_rounding_beyond_the_end_points(backend, end):
+    """A position a rounding error beyond the s range (ring length vs accumulated s_array) is accepted."""
+    arr = make(backend, psix=PSIX.copy(), psiy=PSIY.copy())
+    rounding = 1.0e-11 if end == -1 else -1.0e-11
+    env = arr.from_s(S_GRID[end] + rounding)
+    assert_close(env.cov, COV[end], atol=1.0e-9)
+
+
 def test_from_s_out_of_range_raises_value_error(backend):
     arr = make(backend)
     with pytest.raises(ValueError):

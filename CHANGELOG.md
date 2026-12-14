@@ -11,6 +11,9 @@ history and tags; commit hashes are given in parentheses.
 
 ### Fixed
 
+- cppegret `EnvelopeArray::from_s` used a strict range check, unlike pyegret and the other arrays, so a position a
+  rounding error beyond the end of `s_array` (for example `ring.length` against the accumulated end of
+  `transfer_array`) raised `out_of_range`. It now uses the shared `BaseArray::S_TOLERANCE` (1e-6 m).
 - pyegret `Element.transfer_matrix` and `transfer_matrix_array` (composite elements, lattices and rings) advanced the
   coordinate with the default integration method and step instead of the requested `method` and `ds`, and
   `transfer_matrix_array` accumulated the matrix with the default method. Jacobians were therefore evaluated along

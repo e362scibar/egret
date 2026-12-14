@@ -96,6 +96,9 @@ public:
     // Efficient append (reserve + copy)
     void append(const BaseArray &other) noexcept(false);
 
+    //! Tolerance [m] for positions slightly outside the s range, e.g. the ring length versus an accumulated s_array end
+    static constexpr double S_TOLERANCE = 1.0e-6;
+
     // Get Coordinate from linear interpolation
     virtual size_t index_from_s(double s) const noexcept(false);
 };

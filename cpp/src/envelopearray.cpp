@@ -331,7 +331,7 @@ egret::Envelope egret::EnvelopeArray::from_s(const double s) const noexcept(fals
     const double s0 = s_array_(idx);
     const double s1 = s_array_(idx + 1);
     const double ds = s1 - s0;
-    if (s < s0 || s1 < s) {
+    if (s < s0 - S_TOLERANCE || s1 + S_TOLERANCE < s) {
         std::ostringstream ss;
         ss << "s = " << s << " is out of range of s_array: [" << s0 << ", " << s1 << "]";
         throw std::out_of_range(ss.str());
