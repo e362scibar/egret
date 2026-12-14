@@ -44,6 +44,8 @@ logger = logging.getLogger(__name__)
 STATE_DIM = 6
 TRANSVERSE_DIM = 4
 IDX_DELTA = 5
+MAX_NEWTON_ITER_COD = 5  # Newton refinement iterations after the simplex search
+NEWTON_RESIDUAL_TOL_COD = 1.0e-15  # Residual |T(x) - x| at which the refinement stops [m]
 
 
 def coordinate_at_delta(delta: float, transverse: npt.NDArray[np.floating] | None = None) -> Coordinate:
@@ -193,7 +195,8 @@ class Ring(RingABC, Element):
         # initial coordinate of closed orbit
         converged = False
         try:
-            cood_guess = coordinate_at_delta(delta)
+            # Warm start from the previous closed orbit; falls back to the simplex search if Newton does not converge
+            cood_guess = coordinate_at_delta(delta, self._cood0.vector[:TRANSVERSE_DIM])
             self._cood0 = self.find_initial_coordinate_of_closed_orbit(guess=cood_guess, tol=self.tol_cod)
             converged = True
         except RuntimeError as e:
@@ -264,8 +267,11 @@ class Ring(RingABC, Element):
         Returns:
             Coordinate: Initial coordinate of the closed orbit.
         '''
-        cood = guess.copy()
         delta = guess.delta
+        x_newton = self._refine_closed_orbit_newton(delta, guess.vector[:TRANSVERSE_DIM].copy(), method)
+        if self._closed_orbit_residual(delta, x_newton, method) < (tol if tol is not None else self.tol_cod):
+            return coordinate_at_delta(delta, x_newton)
+        cood = guess.copy()
 
         def eval_func(x: npt.NDArray[np.floating]) -> float:
             end = self.transfer(coordinate_at_delta(delta, x), method=method)[0].vector
@@ -274,10 +280,47 @@ class Ring(RingABC, Element):
         result = scipy.optimize.minimize(eval_func, cood.vector[:TRANSVERSE_DIM], method='Nelder-Mead', tol=tol, options={'maxiter': maxiter})
         if not result.success:
             raise RuntimeError('Failed to find closed orbit: ' + result.message)
-        cood = coordinate_at_delta(delta, result.x)
         if result.nit == maxiter:
             raise RuntimeError('Failed to find closed orbit: Maximum number of iterations reached.')
-        return cood
+        return coordinate_at_delta(delta, self._refine_closed_orbit_newton(delta, result.x, method))
+
+    def _closed_orbit_residual_vector(self, delta: float, x: npt.NDArray[np.floating], method: str) -> npt.NDArray[np.floating]:
+        '''One-turn residual T(x) - x of the transverse closed-orbit condition.'''
+        return self.transfer(coordinate_at_delta(delta, x), method=method)[0].vector[:TRANSVERSE_DIM] - x
+
+    def _closed_orbit_residual(self, delta: float, x: npt.NDArray[np.floating], method: str) -> float:
+        '''Norm of the one-turn residual of the closed-orbit condition.'''
+        residual = np.linalg.norm(self._closed_orbit_residual_vector(delta, x, method))
+        return float(residual) if np.isfinite(residual) else float('inf')
+
+    def _refine_closed_orbit_newton(self, delta: float, x: npt.NDArray[np.floating], method: str) -> npt.NDArray[np.floating]:
+        '''
+        Refine a closed-orbit estimate with Newton iterations on the transverse one-turn map.
+
+        The Nelder-Mead search stops at a point that depends on its simplex history, so the Python and C++ backends
+        land on slightly different closed orbits. Newton iterations remove that difference. An iteration is kept only
+        if it reduces the residual.
+
+        Args:
+            delta float: Relative momentum deviation.
+            x ndarray: Closed-orbit estimate [x, px, y, py].
+            method str: Integration method.
+
+        Returns:
+            ndarray: Refined transverse vector.
+        '''
+
+        r = self._closed_orbit_residual_vector(delta, x, method)
+        for _ in range(MAX_NEWTON_ITER_COD):
+            if np.linalg.norm(r) <= NEWTON_RESIDUAL_TOL_COD:
+                break
+            m = self.transfer_matrix(coordinate_at_delta(delta, x), method=method)[:TRANSVERSE_DIM, :TRANSVERSE_DIM]
+            x_new = x - np.linalg.solve(m - np.eye(TRANSVERSE_DIM), r)
+            r_new = self._closed_orbit_residual_vector(delta, x_new, method)
+            if not np.linalg.norm(r_new) < np.linalg.norm(r):
+                break
+            x, r = x_new, r_new
+        return x
 
     @classmethod
     def read_json(cls, path: str | Path) -> Ring:

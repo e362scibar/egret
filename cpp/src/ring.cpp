@@ -96,7 +96,8 @@ bool egret::Ring::update(const double delta, const double ds, const IntegrationM
     // find closed orbit
     bool converged = false;
     try {
-        const Coordinate cood_guess(coordinate_at_delta(delta));
+        // Warm start from the previous closed orbit; falls back to the simplex search if Newton does not converge
+        const Coordinate cood_guess(coordinate_at_delta(delta, cood0_.vector().head<4>()));
         cood0_ = find_initial_coordinate_of_closed_orbit(cood_guess, ds, method);
         converged = true;
     } catch (const std::runtime_error &e) {
@@ -205,6 +206,61 @@ namespace {
     }
 }
 
+namespace {
+    // Maximum number of Newton refinement iterations applied after the simplex search
+    constexpr int MAX_NEWTON_ITER_COD = 5;
+    // Residual |T(x) - x| below which the Newton refinement stops [m]
+    constexpr double NEWTON_RESIDUAL_TOL_COD = 1.0e-15;
+
+    /**
+     * @brief One-turn residual T(x) - x of the transverse closed-orbit condition.
+     *
+     * @param ring   Ring to track through.
+     * @param delta  Relative momentum deviation.
+     * @param x      Transverse vector [x, px, y, py].
+     * @param ds     Longitudinal step size.
+     * @param method Integration method.
+     * @return Residual vector.
+     */
+    Eigen::Vector4d closed_orbit_residual(const egret::Ring &ring, const double delta, const Eigen::Vector4d &x,
+                                          const double ds, const egret::Element::IntegrationMethod method) {
+        const auto end =
+            std::get<0>(ring.transfer(coordinate_at_delta(delta, x), std::nullopt, std::nullopt, ds, method));
+        return end.vector().head<4>() - x;
+    }
+
+    /**
+     * @brief Refine a closed-orbit estimate with Newton iterations on the one-turn map.
+     *
+     * The Nelder-Mead search stops at a point that depends on its simplex history, so the C++ and Python backends
+     * land on slightly different closed orbits. Newton iterations on the transverse one-turn map remove that
+     * difference. An iteration is kept only if it reduces the residual.
+     *
+     * @param ring   Ring to track through.
+     * @param delta  Relative momentum deviation.
+     * @param x      Closed-orbit estimate [x, px, y, py].
+     * @param ds     Longitudinal step size.
+     * @param method Integration method.
+     * @return Refined transverse vector.
+     */
+    Eigen::Vector4d refine_closed_orbit_newton(const egret::Ring &ring, const double delta, Eigen::Vector4d x,
+                                               const double ds, const egret::Element::IntegrationMethod method) {
+        Eigen::Vector4d r = closed_orbit_residual(ring, delta, x, ds, method);
+        for (int iter = 0; iter < MAX_NEWTON_ITER_COD && r.norm() > NEWTON_RESIDUAL_TOL_COD; ++iter) {
+            const Eigen::Matrix4d m =
+                ring.transfer_matrix(coordinate_at_delta(delta, x), ds, method).topLeftCorner<4, 4>();
+            const Eigen::Vector4d x_new = x - (m - Eigen::Matrix4d::Identity()).partialPivLu().solve(r);
+            const Eigen::Vector4d r_new = closed_orbit_residual(ring, delta, x_new, ds, method);
+            if (!(r_new.norm() < r.norm())) {
+                break;
+            }
+            x = x_new;
+            r = r_new;
+        }
+        return x;
+    }
+}
+
 /**
  * @brief Find the initial coordinate of the closed orbit
  * @param cood_guess Initial guess coordinate
@@ -214,6 +270,15 @@ namespace {
 egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess, const double ds,
                                                                        const IntegrationMethod method) const
     noexcept(false) {
+    // A good guess (e.g. the previous closed orbit) is often refined to convergence by Newton iterations alone
+    {
+        const Eigen::Vector4d x_guess = cood_guess.vector().head<4>();
+        const Eigen::Vector4d x_newton = refine_closed_orbit_newton(*this, cood_guess.delta(), x_guess, ds, method);
+        const double residual = closed_orbit_residual(*this, cood_guess.delta(), x_newton, ds, method).norm();
+        if (std::isfinite(residual) && residual < tol_cod) {
+            return coordinate_at_delta(cood_guess.delta(), x_newton);
+        }
+    }
     // Set up GSL minimizer
     std::tuple<const Ring *, double, double, IntegrationMethod> params =
         std::make_tuple(this, cood_guess.delta(), ds, method);
@@ -270,5 +335,6 @@ egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(const Coo
     gsl_multimin_fminimizer_free(s);
     gsl_vector_free(x);
     gsl_vector_free(step_size);
+    result_vector = refine_closed_orbit_newton(*this, cood_guess.delta(), result_vector, ds, method);
     return coordinate_at_delta(cood_guess.delta(), result_vector);
 }

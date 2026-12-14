@@ -31,7 +31,10 @@
 #include <complex>
 #include <ranges>
 
+#include "egret/drift_util.hpp"
 #include "egret/linear_magnet_util.hpp"
+
+namespace eu = egret::util;
 
 namespace {
 
@@ -156,7 +159,14 @@ egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate>
                                                  const bool endpoint, const IntegrationMethod method) const
     noexcept(false) {
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
-    egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
+    // Evaluate the Jacobian at the point in the element frame: apply the longitudinal and transverse alignment offsets
+    egret::Vector6d vec = egret::Vector6d::Zero();
+    if (cood0) {
+        Coordinate cood = eu::drift_coordinate(*cood0, ds_);
+        cood.x(cood.x() - dx_);
+        cood.y(cood.y() - dy_);
+        vec = cood.vector();
+    }
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
     std::vector<egret::Matrix6d> tmat_list;
     tmat_list.reserve(static_cast<std::size_t>(s_ary.size()));

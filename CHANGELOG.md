@@ -9,6 +9,24 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Fixed
+
+- `NonlinearMultipole`, `Sextupole`, `Octupole` (pyegret and cppegret): `transfer_matrix` and `transfer_matrix_array`
+  now evaluate the Jacobian at the offset-corrected point (`ds`, `dx`, `dy` applied to the lab-frame coordinate). The
+  0.4.0 leaf implementation ignored the alignment offsets there, so the one-turn matrix of a ring with an offset
+  sextupole lacked the feed-down quadrupole (the map itself was correct). Matches v0.3.3 to 1e-16.
+- `Ring.update()` (pyegret and cppegret): the closed-orbit search now ends with Newton iterations on the transverse
+  one-turn map. The Nelder-Mead stopping point depended on the simplex history, so the two backends differed by about
+  1e-12 in `cood0`; with strong sextupoles this was amplified to about 2e-9 in the periodic dispersion. Added
+  `tests/test_ring_closed_orbit_ci.py`.
+
+### Changed
+
+- `Ring.update()` (pyegret and cppegret) now starts the closed-orbit search from the previous closed orbit.
+  `find_initial_coordinate_of_closed_orbit` first tries Newton iterations from the guess and only falls back to the
+  Nelder-Mead search if they do not converge. On the SPring-8-II ring the pyegret closed-orbit search drops from about
+  32 s to about 3 s per repeated `update()`.
+
 ### Changed (breaking, 0.4.0 in progress)
 
 - `Coordinate`, `CoordinateArray`, `Dispersion` and `DispersionArray` now hold canonical 6D vectors

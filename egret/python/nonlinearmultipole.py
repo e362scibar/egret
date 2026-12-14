@@ -357,7 +357,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         Transfer matrix (Jacobian of the integrated map) of the multipole magnet.
 
         Args:
-            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
+            cood0 Coordinate: Initial coordinate in the lab frame (offsets are applied). Zero element-frame coordinate if omitted.
             ds float: Maximum step size [m] for integration.
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
@@ -372,7 +372,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         Transfer matrix array along the multipole magnet.
 
         Args:
-            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
+            cood0 Coordinate: Initial coordinate in the lab frame (offsets are applied). Zero element-frame coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
@@ -381,7 +381,13 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal position array of shape (N,).
         '''
-        vec = np.zeros(STATE_DIM) if cood0 is None else np.array(cood0.vector, dtype=float)
+        vec = np.zeros(STATE_DIM)
+        if cood0 is not None:
+            # Evaluate the Jacobian at the point in the element frame: apply the longitudinal and transverse offsets
+            cood, _, _ = self.drift_transfer(self._ds, cood0, None, None)
+            cood.x -= self._dx
+            cood.y -= self._dy
+            vec = np.array(cood.vector, dtype=float)
         _, s_step = self.get_step(ds)
         s = self.s_array(ds, endpoint)
         step_method = self.get_step_method(method)

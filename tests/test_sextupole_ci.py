@@ -175,6 +175,26 @@ def test_fine_step_jacobian_matches_finite_difference_of_the_map(backend):
     assert_close(tmat, numerical_jacobian(end_vector, vector), atol=1.0e-8)
 
 
+@pytest.mark.parametrize("dx, dy", [(1.0e-3, 0.0), (1.0e-4, 2.0e-4), (-5.0e-4, 8.0e-4)])
+def test_jacobian_with_alignment_offset_matches_finite_difference(backend, dx, dy):
+    """The transfer matrix of an offset magnet is the Jacobian of the lab-frame map (offset feed-down included)."""
+    elem = backend.Sextupole("S", LENGTH, K2, kick_x=1.0e-5, tilt=0.2, dx=dx, dy=dy)
+    vector = np.array([2.0e-3, 1.0e-4, -1.0e-3, 2.0e-4, 0.0, 0.0])
+
+    def end_vector(vec: np.ndarray) -> np.ndarray:
+        return elem.transfer(backend.Coordinate(vec.copy()), None, None, 0.01, "symplectic4")[0].vector
+
+    tmat = elem.transfer_matrix(backend.Coordinate(vector.copy()), 0.01, "symplectic4")
+    assert_close(tmat, numerical_jacobian(end_vector, vector), atol=1.0e-8)
+
+
+def test_offset_jacobian_parity():
+    kwargs = dict(kick_x=1.0e-5, tilt=0.2, dx=1.0e-4, dy=2.0e-4)
+    py = pyegret.Sextupole("S", LENGTH, K2, **kwargs).transfer_matrix(pyegret.Coordinate(COORD.copy()), DS)
+    cpp = cppegret.Sextupole("S", LENGTH, K2, **kwargs).transfer_matrix(cppegret.Coordinate(COORD.copy()), DS)
+    assert_close(cpp, py, atol=1.0e-12)
+
+
 @pytest.mark.parametrize("method", METHODS)
 def test_longitudinal_variables_pass_through(backend, method):
     vector = COORD.copy()
