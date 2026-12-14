@@ -1,0 +1,88 @@
+# tests/test_transfer_matrix_method_ci.py
+#
+# Copyright (C) 2026 Hirokazu Maesaka (RIKEN SPring-8 Center)
+#
+# This file is part of Egret: Engine for General Research in
+# Energetic-beam Tracking.
+#
+# Egret is free software: you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""CI checks that composite transfer matrices honor the integration method in both backends."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+import egret.cpp as cppegret
+import egret.python as pyegret
+
+METHODS = ["midpoint", "rk4", "symplectic1", "symplectic2", "symplectic4"]
+DS = 0.1
+# Large amplitude, so that the sextupole and octupole kicks make the Jacobian depend on the method
+START = np.array([-3.0e-3, 1.0e-4, 2.0e-3, -1.0e-4, 0.0, 0.0])
+PARITY_ATOL = 1.0e-10
+QUAD_LENGTH = 0.3
+QUAD_K1 = 1.2
+SEXTUPOLE_LENGTH = 0.2
+SEXTUPOLE_K2 = 60.0
+OCTUPOLE_LENGTH = 0.2
+OCTUPOLE_K3 = 4.0e3
+DRIFT_LENGTH = 0.4
+
+
+def make_lattice(backend):
+    """Build a short lattice with nonlinear elements at the top level and inside a sub-lattice."""
+    sub = backend.Lattice(
+        "sub",
+        [
+            backend.Sextupole("sx", SEXTUPOLE_LENGTH, SEXTUPOLE_K2),
+            backend.Drift("d2", DRIFT_LENGTH),
+            backend.Octupole("oc", OCTUPOLE_LENGTH, OCTUPOLE_K3),
+        ],
+    )
+    return backend.Lattice(
+        "top",
+        [
+            backend.Quadrupole("q1", QUAD_LENGTH, QUAD_K1),
+            backend.Drift("d1", DRIFT_LENGTH),
+            sub,
+            backend.Quadrupole("q2", QUAD_LENGTH, -QUAD_K1),
+        ],
+    )
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_transfer_matrix_parity_follows_method(method):
+    """cppegret and pyegret transfer matrices agree for every integration method."""
+    py = pyegret.Coordinate(START.copy())
+    cpp = cppegret.Coordinate(START.copy())
+    m_py = make_lattice(pyegret).transfer_matrix(py, DS, method)
+    m_cpp = make_lattice(cppegret).transfer_matrix(cpp, DS, method)
+    assert np.max(np.abs(m_py - m_cpp)) < PARITY_ATOL
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_transfer_matrix_array_end_matches_transfer_matrix(method):
+    """The last row of transfer_matrix_array equals transfer_matrix for the same method (pyegret)."""
+    lat = make_lattice(pyegret)
+    array, _ = lat.transfer_matrix_array(pyegret.Coordinate(START.copy()), DS, True, method)
+    assert np.max(np.abs(array[-1] - lat.transfer_matrix(pyegret.Coordinate(START.copy()), DS, method))) < PARITY_ATOL
+
+
+def test_transfer_matrix_depends_on_method():
+    """Guard: the test lattice is sensitive to the method, so the parity tests above are meaningful."""
+    m1 = make_lattice(pyegret).transfer_matrix(pyegret.Coordinate(START.copy()), DS, "symplectic1")
+    m4 = make_lattice(pyegret).transfer_matrix(pyegret.Coordinate(START.copy()), DS, "symplectic4")
+    assert np.max(np.abs(m1 - m4)) > PARITY_ATOL

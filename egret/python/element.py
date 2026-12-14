@@ -275,7 +275,7 @@ class Element(ElementABC, Object):
             tmat_elem = elem.transfer_matrix(cood, ds, method)
             tmat = np.dot(tmat_elem, tmat)
             if cood is not None:
-                cood, _, _ = elem.transfer(cood)
+                cood, _, _ = elem.transfer(cood, None, None, ds, method)
         return tmat
 
     def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
@@ -311,9 +311,9 @@ class Element(ElementABC, Object):
             tmat_arrays.append(np.matmul(tmat_elem, tmat))
             s_arrays.append(s_elem + s0)
             s0 += elem.length
-            tmat = elem.transfer_matrix(cood, ds) @ tmat
+            tmat = elem.transfer_matrix(cood, ds, method) @ tmat
             if cood is not None:
-                cood, _, _ = elem.transfer(cood)
+                cood, _, _ = elem.transfer(cood, None, None, ds, method)
         if endpoint:
             tmat_arrays.append(tmat[np.newaxis, :, :])
             s_arrays.append(np.array([s0]))

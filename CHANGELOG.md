@@ -11,6 +11,12 @@ history and tags; commit hashes are given in parentheses.
 
 ### Fixed
 
+- pyegret `Element.transfer_matrix` and `transfer_matrix_array` (composite elements, lattices and rings) advanced the
+  coordinate with the default integration method and step instead of the requested `method` and `ds`, and
+  `transfer_matrix_array` accumulated the matrix with the default method. Jacobians were therefore evaluated along
+  the symplectic4 trajectory, so pyegret and cppegret one-turn matrices differed by O(1) for `midpoint`, `rk4`,
+  `symplectic1` and `symplectic2` (present since v0.3.3). They now agree to 1e-13. Added
+  `tests/test_transfer_matrix_method_ci.py`.
 - `NonlinearMultipole`, `Sextupole`, `Octupole` (pyegret and cppegret): `transfer_matrix` and `transfer_matrix_array`
   now evaluate the Jacobian at the offset-corrected point (`ds`, `dx`, `dy` applied to the lab-frame coordinate). The
   0.4.0 leaf implementation ignored the alignment offsets there, so the one-turn matrix of a ring with an offset
