@@ -205,6 +205,15 @@ public:
         }
     }
 
+    /// @brief Set the integration method and refresh the cached single-step function.
+    /// @param method New integration method.
+    void set_integration_method(IntegrationMethod method) override;
+
+protected:
+    //! Single-step function of the current integration method (kept in sync by set_integration_method)
+    StepFuncPtr step_method_{&NonlinearMultipole::step_by_symplectic4_method};
+
+public:
     /// @brief Transfer matrix (Jacobian of the integrated map) in the element frame.
     /// @param cood0 Initial coordinate (zero if omitted).
     /// @param ds Maximum step size [m].

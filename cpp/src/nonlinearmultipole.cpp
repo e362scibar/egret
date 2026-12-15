@@ -176,9 +176,8 @@ egret::NonlinearMultipole::local_transfer_matrix_array(const std::optional<Coord
     std::vector<egret::Matrix6d> tmat_list;
     tmat_list.reserve(static_cast<std::size_t>(s_ary.size()));
     tmat_list.push_back(tmat);
-    const auto step_method = get_step_func_ptr(integration_method_);
     for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
-        const auto [tmat_step, vec_next] = (this->*step_method)(vec, s_ary[i + 1] - s_ary[i], true);
+        const auto [tmat_step, vec_next] = (this->*step_method_)(vec, s_ary[i + 1] - s_ary[i], true);
         vec = vec_next;
         tmat = (*tmat_step) * tmat;
         tmat_list.push_back(tmat);
@@ -186,17 +185,23 @@ egret::NonlinearMultipole::local_transfer_matrix_array(const std::optional<Coord
     return std::make_tuple(tmat_list, s_ary);
 }
 
+void egret::NonlinearMultipole::set_integration_method(const IntegrationMethod method) {
+    // Resolve the method first so that an unknown value leaves the element unchanged
+    const StepFuncPtr step_method = get_step_func_ptr(method);
+    Element::set_integration_method(method);
+    step_method_ = step_method;
+}
+
 egret::Matrix6d egret::NonlinearMultipole::local_transfer_matrix(const std::optional<Coordinate> &cood0,
                                                                  const double ds) const noexcept(false) {
     // Only the end point is needed, so step through the element without storing the intermediate matrices
     egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
-    const auto step_method = get_step_func_ptr(integration_method_);
     const std::size_t n_step = step_count(length_, ds);
     const double step = n_step > 0 ? length_ / static_cast<double>(n_step) : 0.0;
     for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
         (void)i;
-        const auto [tmat_step, vec_next] = (this->*step_method)(vec, step, true);
+        const auto [tmat_step, vec_next] = (this->*step_method_)(vec, step, true);
         vec = vec_next;
         tmat = (*tmat_step) * tmat;
     }
@@ -209,9 +214,8 @@ egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector
     egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
     egret::Vector6d vec = vec0;
     out.col(0) = vec;
-    const auto step_method = get_step_func_ptr(integration_method_);
     for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
-        vec = (this->*step_method)(vec, s_ary[i + 1] - s_ary[i], false).second;
+        vec = (this->*step_method_)(vec, s_ary[i + 1] - s_ary[i], false).second;
         out.col(i + 1) = vec;
     }
     return out;
@@ -221,12 +225,11 @@ egret::Vector6d egret::NonlinearMultipole::map_vector(const egret::Vector6d &vec
     noexcept(false) {
     // Only the end point is needed, so step through the element without storing the intermediate vectors
     egret::Vector6d vec = vec0;
-    const auto step_method = get_step_func_ptr(integration_method_);
     const std::size_t n_step = step_count(length_, ds);
     const double step = n_step > 0 ? length_ / static_cast<double>(n_step) : 0.0;
     for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
         (void)i;
-        vec = (this->*step_method)(vec, step, false).second;
+        vec = (this->*step_method_)(vec, step, false).second;
     }
     return vec;
 }
