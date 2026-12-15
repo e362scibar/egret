@@ -216,7 +216,7 @@ class Quadrupole(QuadruopoleABC, Element):
         force_x, force_y = self._steering_force()
         return PlaneStrength(k=self._k1, f=force_x), PlaneStrength(k=-self._k1, f=force_y)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the quadrupole.
 
@@ -229,7 +229,7 @@ class Quadrupole(QuadruopoleABC, Element):
         '''
         return self._map(cood0, np.array([self._length]))[1][0]
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the quadrupole.

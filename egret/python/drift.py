@@ -57,7 +57,7 @@ class Drift(DriftABC, Element):
         return self._with_integration_method(Drift(self._name, self._length, self._dx, self._dy, self._ds,
                      self._tilt, self._info))
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the drift map) of the element.
 
@@ -70,7 +70,7 @@ class Drift(DriftABC, Element):
         '''
         return Drift.transfer_matrix_from_length(self._length, None if cood0 is None else cood0.vector)
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the element.

@@ -158,8 +158,8 @@ public:
      * @param ds Step size (not used here)
      * @return 6 x 6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(std::optional<Coordinate> const &cood0 = std::nullopt, const double ds = 0.1) const
-        noexcept(false) override;
+    egret::Matrix6d local_transfer_matrix(std::optional<Coordinate> const &cood0 = std::nullopt,
+                                          const double ds = 0.1) const noexcept(false) override;
 
     /**
      * @brief Array of transfer matrices along the steering magnet.
@@ -169,8 +169,8 @@ public:
      * @return Array of 6 x 6 transfer matrices and the s array
      */
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
-                          const bool endpoint = false) const noexcept(false) override;
+    local_transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
+                                const bool endpoint = false) const noexcept(false) override;
 
     /**
      * @brief Canonical map of the steering magnet (uniform transverse kick over its length).

@@ -203,8 +203,8 @@ class Ring(RingABC, Element):
             logger.warning(f'closed orbit search failed, using zero coordinate: error={e}')
             self._cood0 = coordinate_at_delta(delta)
         M = self.transfer_matrix(self._cood0, ds)
-        # initial dispersion
-        disp = self.dispersion(self._cood0, ds)
+        # initial dispersion: the delta column of the one-turn matrix (a ring has no element offsets)
+        disp = self._additive_dispersion(M)
         # closed-orbit dispersion of the transverse plane; eta_z is not periodic and is set to zero
         disp0 = np.zeros(STATE_DIM)
         disp0[:TRANSVERSE_DIM] = np.linalg.solve(np.eye(TRANSVERSE_DIM) - M[:TRANSVERSE_DIM, :TRANSVERSE_DIM], disp[:TRANSVERSE_DIM])

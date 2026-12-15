@@ -168,17 +168,10 @@ egret::NonlinearMultipole::step_by_symplectic4_method(const egret::Vector6d &vec
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
-                                                 const bool endpoint) const noexcept(false) {
+egret::NonlinearMultipole::local_transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
+                                                       const bool endpoint) const noexcept(false) {
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
-    // Evaluate the Jacobian at the point in the element frame: apply the longitudinal and transverse alignment offsets
-    egret::Vector6d vec = egret::Vector6d::Zero();
-    if (cood0) {
-        Coordinate cood = eu::drift_coordinate(*cood0, ds_);
-        cood.x(cood.x() - dx_);
-        cood.y(cood.y() - dy_);
-        vec = cood.vector();
-    }
+    egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
     std::vector<egret::Matrix6d> tmat_list;
     tmat_list.reserve(static_cast<std::size_t>(s_ary.size()));
@@ -193,16 +186,10 @@ egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate>
     return std::make_tuple(tmat_list, s_ary);
 }
 
-egret::Matrix6d egret::NonlinearMultipole::transfer_matrix(const std::optional<Coordinate> &cood0,
-                                                           const double ds) const noexcept(false) {
+egret::Matrix6d egret::NonlinearMultipole::local_transfer_matrix(const std::optional<Coordinate> &cood0,
+                                                                 const double ds) const noexcept(false) {
     // Only the end point is needed, so step through the element without storing the intermediate matrices
-    egret::Vector6d vec = egret::Vector6d::Zero();
-    if (cood0) {
-        Coordinate cood = eu::drift_coordinate(*cood0, ds_);
-        cood.x(cood.x() - dx_);
-        cood.y(cood.y() - dy_);
-        vec = cood.vector();
-    }
+    egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
     const auto step_method = get_step_func_ptr(integration_method_);
     const std::size_t n_step = step_count(length_, ds);

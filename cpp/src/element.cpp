@@ -105,7 +105,7 @@ void egret::Element::propagate_leaf(Coordinate &cood, std::optional<Envelope> &e
     const egret::Vector6d vec_out = map_vector(cood.vector(), ds);
     // The Jacobian is only needed for the envelope and the dispersion; skip it for pure tracking
     if (evlp || disp) {
-        const egret::Matrix6d M = transfer_matrix(cood, ds);
+        const egret::Matrix6d M = local_transfer_matrix(cood, ds);
         if (evlp) {
             evlp->transfer(M.topLeftCorner<4, 4>(), length_);
         }
@@ -137,7 +137,7 @@ egret::Element::propagate_leaf_array(const Coordinate &cood, const std::optional
                                    CoordinateArray(map_vector_array(cood.vector(), ds, endpoint), s_track + cood.s())),
                                std::optional<EnvelopeArray>{}, std::optional<DispersionArray>{});
     }
-    const auto [M_array, s_ary] = transfer_matrix_array(cood, ds, endpoint);
+    const auto [M_array, s_ary] = local_transfer_matrix_array(cood, ds, endpoint);
     const auto cood_array = CoordinateArray(map_vector_array(cood.vector(), ds, endpoint), s_ary + cood.s());
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     if (evlp) {
@@ -167,20 +167,54 @@ egret::Element::propagate_leaf_array(const Coordinate &cood, const std::optional
  */
 egret::Matrix6d egret::Element::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
     noexcept(false) {
-    egret::Matrix6d M = egret::Matrix6d::Identity();
+    Coordinate cood = to_element_frame(cood0);
     if (!elements_) {
-        // Default: identity matrix
-        //return M;
-        throw std::runtime_error("Element::transfer_matrix: Do not call on base Element.");
+        return to_parent_frame(local_transfer_matrix(cood, ds));
     }
-    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
+    egret::Matrix6d M = egret::Matrix6d::Identity();
     for (const auto &elem : *elements_) {
         M = elem->transfer_matrix(cood, ds) * M;
         std::tie(cood, std::ignore, std::ignore) = elem->transfer(cood, std::nullopt, std::nullopt, ds);
     }
-    return M;
+    return to_parent_frame(M);
+}
+
+/**
+ * @brief Transfer matrix of a leaf element in its own frame. Leaf classes override this hook.
+ */
+egret::Matrix6d egret::Element::local_transfer_matrix(const std::optional<Coordinate> &cood_local,
+                                                      const double ds) const noexcept(false) {
+    (void)cood_local;
+    (void)ds;
+    throw std::runtime_error("Element::local_transfer_matrix: Do not call on base Element.");
+}
+
+/**
+ * @brief Transfer matrices along a leaf element in its own frame. Leaf classes override this hook.
+ */
+std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+egret::Element::local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, const double ds,
+                                            const bool endpoint) const noexcept(false) {
+    (void)cood_local;
+    (void)ds;
+    (void)endpoint;
+    throw std::runtime_error("Element::local_transfer_matrix_array: Do not call on base Element.");
+}
+
+egret::Coordinate egret::Element::to_element_frame(const std::optional<Coordinate> &cood0) const noexcept {
+    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
+    cood.x(cood.x() - dx_);
+    cood.y(cood.y() - dy_);
+    return cood;
+}
+
+egret::Matrix6d egret::Element::to_parent_frame(const egret::Matrix6d &M) const noexcept {
+    if (ds_ == 0.0) {
+        return M;
+    }
+    // The drift Jacobian is linear, so it does not depend on the coordinate
+    const egret::Vector6d unused = egret::Vector6d::Zero();
+    return eu::drift_matrix(unused, -ds_) * M * eu::drift_matrix(unused, ds_);
 }
 
 /**
@@ -193,16 +227,14 @@ egret::Matrix6d egret::Element::transfer_matrix(const std::optional<Coordinate> 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Element::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
                                       const bool endpoint) const noexcept(false) {
+    Coordinate cood = to_element_frame(cood0);
     if (!elements_) {
-        // Default: identity matrix array
-        //Eigen::ArrayXd s_array = this->s_array(ds, endpoint);
-        //std::vector<Eigen::Matrix4d> M_array(s_array.size(), Eigen::Matrix4d::Identity());
-        //return std::make_tuple(M_array, s_array);
-        throw std::runtime_error("Element::transfer_matrix_array: Do not call on base Element.");
+        auto [M_leaf_array, s_leaf] = local_transfer_matrix_array(cood, ds, endpoint);
+        for (auto &M_leaf : M_leaf_array) {
+            M_leaf = to_parent_frame(M_leaf);
+        }
+        return std::make_tuple(std::move(M_leaf_array), std::move(s_leaf));
     }
-    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
-    cood.x(cood.x() - dx_);
-    cood.y(cood.y() - dy_);
     double s = 0.0;
     egret::Matrix6d M = egret::Matrix6d::Identity();
     Eigen::ArrayXd s_array;
@@ -225,6 +257,9 @@ egret::Element::transfer_matrix_array(const std::optional<Coordinate> &cood0, co
         s_array.conservativeResize(s_size + 1);
         s_array(s_size) = s;
         M_array.push_back(M);
+    }
+    for (auto &M_entry : M_array) {
+        M_entry = to_parent_frame(M_entry);
     }
     return std::make_tuple(M_array, s_array);
 }
@@ -283,9 +318,18 @@ egret::Element::dispersion_array(const std::optional<Coordinate> &cood0, const d
     //Eigen::ArrayXd s_array;
     //egret::Matrix6Xd disp_vec_array(4, 0);
     for (const auto &elem : *elements_) {
-        const auto [disp_sub_array, s_sub_array] = elem->dispersion_array(cood, ds, false);
-        const auto [tmat_array, _] = elem->transfer_matrix_array(cood, ds, false);
+        // A leaf's additive dispersion is the delta column of its own transfer matrices, so one matrix array serves
+        // both parts. A composite child also handles its own offsets in dispersion_array(), which is called instead.
+        const auto [tmat_array, s_sub_array] = elem->transfer_matrix_array(cood, ds, false);
         const size_t sub_size = s_sub_array.size();
+        egret::Matrix6Xd disp_sub_array(egret::STATE_DIM, sub_size);
+        if (elem->elements()) {
+            disp_sub_array = std::get<0>(elem->dispersion_array(cood, ds, false));
+        } else {
+            for (const size_t i : std::views::iota(0u, sub_size)) {
+                disp_sub_array.col(i) = eu::additive_dispersion(tmat_array[i]);
+            }
+        }
         auto disp_upstream_array = egret::Matrix6Xd(egret::STATE_DIM, sub_size);
         for (const size_t i : std::views::iota(0u, sub_size)) {
             disp_upstream_array.col(i) = tmat_array[i] * disp->vector();
@@ -536,10 +580,10 @@ egret::Matrix6d egret::Element::transfer_matrix_from_s(const double s, const egr
             }
             s_accum += elem->length();
         }
-        return M_total;
+        return to_parent_frame(M_total);
     }
     const auto elem = partial_element_from_s(s);
-    return elem->transfer_matrix(cood, ds);
+    return to_parent_frame(elem->local_transfer_matrix(cood, ds));
 }
 
 /**

@@ -168,7 +168,7 @@ class Steering(SteeringABC, Element):
         jac[:, 2, 3] = s
         return jac
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the steering magnet.
 
@@ -182,7 +182,7 @@ class Steering(SteeringABC, Element):
         vec0 = np.zeros(6) if cood0 is None else cood0.vector
         return self._jacobian_array(vec0, np.array([self._length]))[0]
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the steering magnet.

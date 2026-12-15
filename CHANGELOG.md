@@ -11,6 +11,11 @@ history and tags; commit hashes are given in parentheses.
 
 ### Changed
 
+- `Ring.update` takes the closed-orbit dispersion from the delta column of the one-turn matrix it already computed
+  instead of tracking the dispersion through the ring a second time (-0.5 ms of 12 ms on SPring-8-II), and the
+  composite `dispersion_array` computes a leaf's transfer-matrix array once instead of twice (about 13% faster).
+  Results are unchanged (1e-15).
+
 - Linear magnets (quadrupole, dipole, and the linear step of nonlinear multipoles) no longer allocate per call and
   evaluate the basis functions C, S and T of `x'' = -K x` in closed form with sinc (`1 - C = 2 sin^2(theta / 2)`)
   instead of a fixed 20-term Taylor series. W is computed only when the path length depends on delta, with a short
@@ -22,6 +27,14 @@ history and tags; commit hashes are given in parentheses.
 
 ### Fixed
 
+- `transfer_matrix`, `transfer_matrix_array` and `transfer_matrix_from_s` now include the element's own longitudinal
+  offset `ds` (`D(-ds) M D(ds)`), so they equal the tracking Jacobian for leaf elements and composites in both
+  backends. `NonlinearMultipole` used to apply `ds`, `dx` and `dy` itself while the tracking path already had, so the
+  offsets were applied twice when an envelope or a dispersion was propagated through an offset sextupole or octupole.
+  Leaf classes now implement the element-frame hooks `local_transfer_matrix(_array)` (Python:
+  `_local_transfer_matrix(_array)`); the public methods in `Element` map the parent-frame coordinate into the element
+  frame and add the offset drifts. Custom leaf subclasses that overrode `transfer_matrix(_array)` for propagation
+  should override the hooks instead.
 - Pure tracking (`transfer`, `transfer_array` without an envelope or dispersion) no longer computes the transfer
   matrix of every leaf element. The generic leaf propagation of 0.4.0 always evaluated the Jacobian, which made
   tracking through nonlinear multipoles about 7x slower for `transfer` and 1.7x for `transfer_array` than v0.3.3;

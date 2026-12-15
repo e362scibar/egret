@@ -352,26 +352,26 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         n_step, _ = self.get_step(ds)
         return max(n_step - int(not endpoint), 0)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the integrated map) of the multipole magnet.
 
         Args:
-            cood0 Coordinate: Initial coordinate in the lab frame (offsets are applied). Zero element-frame coordinate if omitted.
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration.
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        return self.transfer_matrix_array(cood0, ds, True)[0][-1] if self._length != 0.0 else np.eye(STATE_DIM)
+        return self._local_transfer_matrix_array(cood0, ds, True)[0][-1] if self._length != 0.0 else np.eye(STATE_DIM)
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the multipole magnet.
 
         Args:
-            cood0 Coordinate: Initial coordinate in the lab frame (offsets are applied). Zero element-frame coordinate if omitted.
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
 
@@ -379,13 +379,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal position array of shape (N,).
         '''
-        vec = np.zeros(STATE_DIM)
-        if cood0 is not None:
-            # Evaluate the Jacobian at the point in the element frame: apply the longitudinal and transverse offsets
-            cood, _, _ = self.drift_transfer(self._ds, cood0, None, None)
-            cood.x -= self._dx
-            cood.y -= self._dy
-            vec = np.array(cood.vector, dtype=float)
+        vec = np.zeros(STATE_DIM) if cood0 is None else np.array(cood0.vector, dtype=float)
         _, s_step = self.get_step(ds)
         s = self.s_array(ds, endpoint)
         step_method = self.get_step_method(self._integration_method)

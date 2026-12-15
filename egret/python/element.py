@@ -27,7 +27,7 @@ from .envelope import Envelope
 from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
-from .drift_util import drift_map, drift_jacobian
+from .drift_util import drift_map, drift_jacobian, STATE_DIM, ZERO_VECTOR
 import numpy as np
 import numpy.typing as npt
 from typing import List, Tuple
@@ -319,21 +319,64 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
+        cood = self._to_element_frame(cood0)
         if self._elements is None:
-            raise NotImplementedError('transfer_matrix method not implemented in the base class.')
+            return self._to_parent_frame(self._local_transfer_matrix(cood, ds))
         tmat = np.eye(6)
-        if cood0 is not None:
-            cood, _, _ = self.drift_transfer(self._ds, cood0, None, None)
-            cood.x -= self._dx
-            cood.y -= self._dy
-        else:
-            cood = None
         for elem in self._elements:
-            tmat_elem = elem.transfer_matrix(cood, ds)
-            tmat = np.dot(tmat_elem, tmat)
-            if cood is not None:
-                cood, _, _ = elem.transfer(cood, None, None, ds)
-        return tmat
+            tmat = np.dot(elem.transfer_matrix(cood, ds), tmat)
+            cood, _, _ = elem.transfer(cood, None, None, ds)
+        return self._to_parent_frame(tmat)
+
+    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+        '''
+        Transfer matrix of an element without sub-elements, in the element frame (no alignment offsets).
+        Leaf classes override this hook; transfer_matrix() adds the offset handling.
+
+        Args:
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
+            ds float: Maximum step size [m] for integration.
+
+        Returns:
+            npt.NDArray[np.floating]: 6x6 transfer matrix.
+        '''
+        raise NotImplementedError('_local_transfer_matrix method not implemented in the base class.')
+
+    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Transfer matrix array of an element without sub-elements, in the element frame (no alignment offsets).
+        Leaf classes override this hook; transfer_matrix_array() adds the offset handling.
+
+        Args:
+            cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
+            ds float: Maximum step size [m].
+            endpoint bool: If True, include the endpoint.
+
+        Returns:
+            npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
+            npt.NDArray[np.floating]: Longitudinal positions [m].
+        '''
+        raise NotImplementedError('_local_transfer_matrix_array method not implemented in the base class.')
+
+    def _to_element_frame(self, cood0: Coordinate = None) -> Coordinate:
+        '''
+        Map a parent-frame coordinate into the element frame: longitudinal drift, then the transverse offsets.
+        A zero coordinate is used if cood0 is omitted. The input is not modified.
+        '''
+        cood, _, _ = self.drift_transfer(self._ds, cood0 if cood0 is not None else Coordinate(), None, None)
+        cood.x -= self._dx
+        cood.y -= self._dy
+        return cood
+
+    def _to_parent_frame(self, tmat: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Convert element-frame transfer matrices (shape (6, 6) or (N, 6, 6)) into parent-frame ones: D(-ds) M D(ds).
+        '''
+        if self._ds == 0.0:
+            return tmat
+        # The drift Jacobian is linear, so it does not depend on the coordinate
+        return drift_jacobian(-self._ds, ZERO_VECTOR) @ tmat @ drift_jacobian(self._ds, ZERO_VECTOR)
 
     def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
@@ -350,12 +393,10 @@ class Element(ElementABC, Object):
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
+        cood = self._to_element_frame(cood0)
         if self._elements is None:
-            raise NotImplementedError('transfer_matrix_array method not implemented in the base class.')
-        cood = cood0 if cood0 is not None else Coordinate()
-        cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
-        cood.x -= self._dx
-        cood.y -= self._dy
+            tmat_leaf, s_leaf = self._local_transfer_matrix_array(cood, ds, endpoint)
+            return self._to_parent_frame(tmat_leaf), s_leaf
         tmat = np.eye(6)
         tmat_arrays = []
         s_arrays = []
@@ -368,12 +409,11 @@ class Element(ElementABC, Object):
             s_arrays.append(s_elem + s0)
             s0 += elem.length
             tmat = elem.transfer_matrix(cood, ds) @ tmat
-            if cood is not None:
-                cood, _, _ = elem.transfer(cood, None, None, ds)
+            cood, _, _ = elem.transfer(cood, None, None, ds)
         if endpoint:
             tmat_arrays.append(tmat[np.newaxis, :, :])
             s_arrays.append(np.array([s0]))
-        return np.concatenate(tmat_arrays, axis=0), np.hstack(s_arrays)
+        return self._to_parent_frame(np.concatenate(tmat_arrays, axis=0)), np.hstack(s_arrays)
 
     def dispersion(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
@@ -429,8 +469,13 @@ class Element(ElementABC, Object):
         disparray = None
         coodarray = None
         for elem in self._elements:
-            disp_elem, s_elem = elem.dispersion_array(cood, ds, False)
-            tmat, _ = elem.transfer_matrix_array(cood, ds, False)
+            # A leaf's additive dispersion is the delta column of its own transfer matrices, so one matrix array
+            # serves both parts. A composite child also handles its own offsets in dispersion_array().
+            tmat, s_elem = elem.transfer_matrix_array(cood, ds, False)
+            if elem.elements is None:
+                disp_elem = self._additive_dispersion_array(tmat)
+            else:
+                disp_elem, s_elem = elem.dispersion_array(cood, ds, False)
             dispvec = disp_elem + np.matmul(tmat, disp.vector).T
             if disparray is None:
                 disparray = DispersionArray(dispvec, s_elem + s0)
@@ -681,7 +726,7 @@ class Element(ElementABC, Object):
         disp1 = disp
         # The Jacobian is only needed for the envelope and the dispersion; skip it for pure tracking
         if evlp1 is not None or disp1 is not None:
-            tmat = self.transfer_matrix(cood, ds)
+            tmat = self._local_transfer_matrix(cood, ds)
             if evlp1 is not None:
                 evlp1.transfer(tmat[:4, :4], self._length)
             if disp1 is not None:
@@ -698,7 +743,7 @@ class Element(ElementABC, Object):
         if evlp is None and disp is None:
             s = self.s_array(ds, endpoint)
             return CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint), s + cood.s), None, None
-        tmat, s = self.transfer_matrix_array(cood, ds, endpoint)
+        tmat, s = self._local_transfer_matrix_array(cood, ds, endpoint)
         cood1 = CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint), s + cood.s)
         evlp1 = EnvelopeArray.transport(evlp, tmat[:, :4, :4], s) if evlp is not None else None
         disp1 = None
@@ -871,10 +916,10 @@ class Element(ElementABC, Object):
                     tmat = np.dot(tmat_elem, tmat)
                     cood, _, _ = elem.transfer(cood, ds=ds)
                 s0 += elem._length
-            return tmat
+            return self._to_parent_frame(tmat)
         else:
             elem = self.partial_element_from_s(s)
-            return elem.transfer_matrix(cood, ds)
+            return self._to_parent_frame(elem._local_transfer_matrix(cood, ds))
 
     def transfer_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1) \
         -> Tuple[Coordinate, Envelope, Dispersion]:

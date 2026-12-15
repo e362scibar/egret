@@ -26,6 +26,7 @@
 
 #include "egret/ring.hpp"
 #include "egret/lattice.hpp"
+#include "egret/drift_util.hpp"
 #include <iostream>
 #include <ranges>
 #include <gsl/gsl_multimin.h>
@@ -108,8 +109,8 @@ bool egret::Ring::update(const double delta, const double ds) noexcept(false) {
     // One-turn transfer matrix
     const egret::Matrix6d M6 = transfer_matrix(cood0_, ds);
     const Eigen::Matrix4d M = M6.block<4, 4>(0, 0);
-    // Initial dispersion
-    const egret::Vector6d disp = dispersion(cood0_, ds);
+    // Initial dispersion: the delta column of the one-turn matrix (a ring has no element offsets)
+    const egret::Vector6d disp = egret::util::additive_dispersion(M6);
     // eta_z is not periodic and is set to zero
     egret::Vector6d disp0 = egret::Vector6d::Zero();
     disp0.head<4>() = (Eigen::Matrix4d::Identity() - M).partialPivLu().solve(disp.head<4>());

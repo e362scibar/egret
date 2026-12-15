@@ -90,6 +90,43 @@ protected:
     propagate_leaf_array(const Coordinate &cood, const std::optional<Envelope> &evlp,
                          const std::optional<Dispersion> &disp, double ds, bool endpoint) const noexcept(false);
 
+    /**
+     * @brief Transfer matrix of a leaf element in its own frame (no alignment offsets).
+     *
+     * Leaf classes override this hook. The public transfer_matrix() maps the parent-frame coordinate into the element
+     * frame, calls this hook, and adds the longitudinal offset drifts.
+     * @param cood_local Initial coordinate in the element frame (zero if omitted)
+     * @param ds Maximum step size [m]
+     * @return 6 x 6 transfer matrix
+     */
+    virtual egret::Matrix6d local_transfer_matrix(const std::optional<Coordinate> &cood_local, double ds) const
+        noexcept(false);
+
+    /**
+     * @brief Transfer matrices along a leaf element in its own frame (no alignment offsets).
+     * @param cood_local Initial coordinate in the element frame (zero if omitted)
+     * @param ds Maximum step size [m]
+     * @param endpoint Whether to include the endpoint
+     * @return Transfer matrices and positions
+     */
+    virtual std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+    local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, double ds, bool endpoint) const
+        noexcept(false);
+
+    /**
+     * @brief Map a parent-frame coordinate into the element frame (longitudinal drift, then transverse offsets).
+     * @param cood0 Parent-frame coordinate (zero coordinate if omitted)
+     * @return Element-frame coordinate
+     */
+    Coordinate to_element_frame(const std::optional<Coordinate> &cood0) const noexcept;
+
+    /**
+     * @brief Convert an element-frame transfer matrix into the parent-frame one: D(-ds_) M D(ds_).
+     * @param M Transfer matrix in the element frame
+     * @return Transfer matrix between the parent-frame coordinates
+     */
+    egret::Matrix6d to_parent_frame(const egret::Matrix6d &M) const noexcept;
+
 public:
     /// @brief Integration method used by the tracking and transfer-matrix functions of this element.
     /// @return Integration method. For a composite element, the value last given to set_integration_method().

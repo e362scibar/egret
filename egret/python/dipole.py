@@ -211,7 +211,7 @@ class Dipole(DipoleABC, Element):
         strength_x, strength_y = self._plane_strengths(vec0[5])
         return linear_magnet_map(vec0, s, strength_x, strength_y)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the dipole element.
 
@@ -225,7 +225,7 @@ class Dipole(DipoleABC, Element):
         vec0 = np.zeros(STATE_DIM) if cood0 is None else cood0.vector
         return self._map_vector(vec0, np.array([self._length]))[1][0]
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the dipole element.

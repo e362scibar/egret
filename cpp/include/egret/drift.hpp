@@ -68,13 +68,17 @@ public:
     transfer_matrix_array(double length, double ds = 0.1, bool endpoint = false,
                           const egret::Vector6d &vec0 = egret::Vector6d::Zero()) noexcept(false);
 
+    // The static overloads below would otherwise hide the instance transfer_matrix() of Element
+    using Element::transfer_matrix;
+    using Element::transfer_matrix_array;
+
     /**
-     * @brief Get the transfer matrix (Jacobian) for this drift element.
+     * @brief Get the transfer matrix (Jacobian) for this drift element in its own frame.
      * @param cood0 Initial coordinate (zero if omitted)
      * @param ds Step size (not used here)
      * @return 6 x 6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
+    egret::Matrix6d local_transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
         noexcept(false) override {
         (void)ds; // unused parameter
         return transfer_matrix(length_, cood0 ? cood0->vector() : egret::Vector6d::Zero().eval());
@@ -88,8 +92,8 @@ public:
      * @return Array of 6 x 6 transfer matrices and the s array
      */
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
-                          const bool endpoint = false) const noexcept(false) override {
+    local_transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
+                                const bool endpoint = false) const noexcept(false) override {
         return transfer_matrix_array(length_, ds, endpoint, cood0 ? cood0->vector() : egret::Vector6d::Zero().eval());
     }
 

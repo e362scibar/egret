@@ -60,15 +60,15 @@ egret::Matrix6d egret::Steering::jacobian_to(const egret::Vector6d &vec0, const 
     return M;
 }
 
-egret::Matrix6d egret::Steering::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
+egret::Matrix6d egret::Steering::local_transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
     noexcept(false) {
     (void)ds;
     return jacobian_to(cood0 ? cood0->vector() : egret::Vector6d::Zero().eval(), length_);
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-egret::Steering::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
-                                       const bool endpoint) const noexcept(false) {
+egret::Steering::local_transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
+                                             const bool endpoint) const noexcept(false) {
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     const auto s_ary = Element::s_array(ds, endpoint);
     std::vector<egret::Matrix6d> M_array;

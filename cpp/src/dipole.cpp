@@ -73,7 +73,7 @@ egret::util::LinearMagnetMap egret::Dipole::magnet_map(const egret::Vector6d &ve
     return util::linear_magnet_map(vec0, s, strength_x, strength_y, 0.0);
 }
 
-egret::Matrix6d egret::Dipole::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
+egret::Matrix6d egret::Dipole::local_transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
     noexcept(false) {
     (void)ds;
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
@@ -82,8 +82,8 @@ egret::Matrix6d egret::Dipole::transfer_matrix(const std::optional<Coordinate> &
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-egret::Dipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds, const bool endpoint) const
-    noexcept(false) {
+egret::Dipole::local_transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
+                                           const bool endpoint) const noexcept(false) {
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
     return std::make_tuple(magnet_map(vec0, s_ary).jacobians, s_ary);

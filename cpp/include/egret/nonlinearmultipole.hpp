@@ -209,7 +209,7 @@ public:
     /// @param cood0 Initial coordinate (zero if omitted).
     /// @param ds Maximum step size [m].
     /// @return 6x6 transfer matrix.
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
+    egret::Matrix6d local_transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
         noexcept(false) override;
 
     /// @brief Transfer matrix array along the element in the element frame.
@@ -218,8 +218,8 @@ public:
     /// @param endpoint Include the endpoint if true.
     /// @return Transfer matrices and positions.
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
-                          bool endpoint = false) const noexcept(false) override;
+    local_transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
+                                bool endpoint = false) const noexcept(false) override;
 
     /// @brief Canonical map in the element frame.
     /// @param vec0 Initial canonical vector.

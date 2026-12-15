@@ -202,7 +202,7 @@ public:
      * @param ds Maximum step size (not used)
      * @return egret::Matrix6d 6x6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1) const
+    egret::Matrix6d local_transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1) const
         noexcept(false) override;
 
     /**
@@ -213,7 +213,7 @@ public:
      * @return Matrices and the positions s (m)
      */
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1, bool endpoint = false) const
+    local_transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1, bool endpoint = false) const
         noexcept(false) override;
 
     /**
