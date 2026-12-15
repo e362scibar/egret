@@ -626,14 +626,16 @@ class Element(ElementABC, Object):
         '''
         Propagate coordinate, envelope, and dispersion through an element without sub-elements (no alignment offsets).
         '''
-        tmat = self.transfer_matrix(cood, ds, method)
         cood1 = Coordinate(self.map_vector(cood.vector, ds, method), cood.s + self._length)
         evlp1 = evlp
-        if evlp1 is not None:
-            evlp1.transfer(tmat[:4, :4], self._length)
         disp1 = disp
-        if disp1 is not None:
-            disp1 = Dispersion(self._propagate_dispersion_vector(tmat, disp1.vector), disp1.s + self._length)
+        # The Jacobian is only needed for the envelope and the dispersion; skip it for pure tracking
+        if evlp1 is not None or disp1 is not None:
+            tmat = self.transfer_matrix(cood, ds, method)
+            if evlp1 is not None:
+                evlp1.transfer(tmat[:4, :4], self._length)
+            if disp1 is not None:
+                disp1 = Dispersion(self._propagate_dispersion_vector(tmat, disp1.vector), disp1.s + self._length)
         return cood1, evlp1, disp1
 
     def _propagate_leaf_array(self, cood: Coordinate, evlp: Envelope | None, disp: Dispersion | None,
@@ -642,6 +644,10 @@ class Element(ElementABC, Object):
         '''
         Propagate arrays through an element without sub-elements (no alignment offsets).
         '''
+        # The Jacobian array is only needed for the envelope and the dispersion; skip it for pure tracking
+        if evlp is None and disp is None:
+            s = self.s_array(ds, endpoint)
+            return CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint, method), s + cood.s), None, None
         tmat, s = self.transfer_matrix_array(cood, ds, endpoint, method)
         cood1 = CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint, method), s + cood.s)
         evlp1 = EnvelopeArray.transport(evlp, tmat[:, :4, :4], s) if evlp is not None else None

@@ -11,6 +11,10 @@ history and tags; commit hashes are given in parentheses.
 
 ### Fixed
 
+- Pure tracking (`transfer`, `transfer_array` without an envelope or dispersion) no longer computes the transfer
+  matrix of every leaf element. The generic leaf propagation of 0.4.0 always evaluated the Jacobian, which made
+  tracking through nonlinear multipoles about 7x slower for `transfer` and 1.7x for `transfer_array` than v0.3.3;
+  `transfer_array` is back to the v0.3.3 speed on SPring-8-II (6.2 vs 6.6 ms per turn), `transfer` is about 2x slower.
 - cppegret `EnvelopeArray::from_s` used a strict range check, unlike pyegret and the other arrays, so a position a
   rounding error beyond the end of `s_array` (for example `ring.length` against the accumulated end of
   `transfer_array`) raised `out_of_range`. It now uses the shared `BaseArray::S_TOLERANCE` (1e-6 m).

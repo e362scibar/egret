@@ -86,3 +86,19 @@ def test_transfer_matrix_depends_on_method():
     m1 = make_lattice(pyegret).transfer_matrix(pyegret.Coordinate(START.copy()), DS, "symplectic1")
     m4 = make_lattice(pyegret).transfer_matrix(pyegret.Coordinate(START.copy()), DS, "symplectic4")
     assert np.max(np.abs(m1 - m4)) > PARITY_ATOL
+
+
+@pytest.mark.parametrize("backend", [pyegret, cppegret], ids=["pyegret", "cppegret"])
+@pytest.mark.parametrize("method", METHODS)
+def test_tracking_only_matches_tracking_with_envelope(backend, method):
+    """Skipping the Jacobian when no envelope or dispersion is requested does not change the coordinates."""
+    lat = make_lattice(backend)
+    cood = backend.Coordinate(START.copy())
+    plain, no_evlp, no_disp = lat.transfer_array(cood, None, None, DS, True, method)
+    assert no_evlp is None and no_disp is None
+    full, _, _ = lat.transfer_array(cood, backend.Envelope(), None, DS, True, method)
+    assert plain.vector.shape == full.vector.shape
+    assert np.max(np.abs(plain.vector - full.vector)) < PARITY_ATOL
+    assert np.max(np.abs(plain.s - full.s)) < PARITY_ATOL
+    end_plain = lat.transfer(cood, None, None, DS, method)[0].vector
+    assert np.max(np.abs(end_plain - plain.vector[:, -1])) < PARITY_ATOL

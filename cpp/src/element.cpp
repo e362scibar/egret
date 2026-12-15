@@ -92,13 +92,16 @@ egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, c
  */
 void egret::Element::propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp,
                                     const double ds, const IntegrationMethod method) const noexcept(false) {
-    const egret::Matrix6d M = transfer_matrix(cood, ds, method);
     const egret::Vector6d vec_out = map_vector(cood.vector(), ds, method);
-    if (evlp) {
-        evlp->transfer(M.topLeftCorner<4, 4>(), length_);
-    }
-    if (disp) {
-        disp = Dispersion(eu::propagate_dispersion(M, disp->vector()), disp->s() + length_);
+    // The Jacobian is only needed for the envelope and the dispersion; skip it for pure tracking
+    if (evlp || disp) {
+        const egret::Matrix6d M = transfer_matrix(cood, ds, method);
+        if (evlp) {
+            evlp->transfer(M.topLeftCorner<4, 4>(), length_);
+        }
+        if (disp) {
+            disp = Dispersion(eu::propagate_dispersion(M, disp->vector()), disp->s() + length_);
+        }
     }
     cood = Coordinate(vec_out, cood.s() + length_);
 }
@@ -118,6 +121,13 @@ std::tuple<std::optional<egret::CoordinateArray>, std::optional<egret::EnvelopeA
 egret::Element::propagate_leaf_array(const Coordinate &cood, const std::optional<Envelope> &evlp,
                                      const std::optional<Dispersion> &disp, const double ds, const bool endpoint,
                                      const IntegrationMethod method) const noexcept(false) {
+    // The Jacobian array is only needed for the envelope and the dispersion; skip it for pure tracking
+    if (!evlp && !disp) {
+        const Eigen::ArrayXd s_track = s_array(ds, endpoint);
+        return std::make_tuple(std::optional<CoordinateArray>(CoordinateArray(
+                                   map_vector_array(cood.vector(), ds, endpoint, method), s_track + cood.s())),
+                               std::optional<EnvelopeArray>{}, std::optional<DispersionArray>{});
+    }
     const auto [M_array, s_ary] = transfer_matrix_array(cood, ds, endpoint, method);
     const auto cood_array = CoordinateArray(map_vector_array(cood.vector(), ds, endpoint, method), s_ary + cood.s());
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
