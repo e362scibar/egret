@@ -165,6 +165,12 @@ TRAJ_OFFSET = (0.002, 0.0, -0.001, 0.0, 0.0, 0.0)
 TRAJ_DISP0 = (0.001, 0.0, 0.001, 0.0, 0.0, 0.0)
 
 
+def with_method(elem, method: str):
+    """Set the integration method of an element (or ring) and return it, for use in a call chain."""
+    elem.set_integration_method(method)
+    return elem
+
+
 def multipole_trajectory(module, elem, method: str):
     """Transfer an offset particle with a dispersion through a multipole as an array; return the data for the checks.
 
@@ -176,11 +182,11 @@ def multipole_trajectory(module, elem, method: str):
     disp = np.array(TRAJ_DISP0)
     shift = disp.copy()
     shift[5] = 1.0
-    arr, _, disp_arr = elem.transfer_array(module.Coordinate(offset.copy()), ds=TRAJ_DS, disp0=disp0, method=method)
-    arr_plus, _, _ = elem.transfer_array(module.Coordinate(offset + shift * TRAJ_DELTA), ds=TRAJ_DS, method=method)
-    arr_minus, _, _ = elem.transfer_array(module.Coordinate(offset - shift * TRAJ_DELTA), ds=TRAJ_DS, method=method)
-    single, _, _ = elem.transfer(module.Coordinate(offset.copy()), disp0=disp0, ds=TRAJ_DS, method=method)
-    zero, _, _ = elem.transfer(module.Coordinate(np.zeros(STATE_DIM)), ds=TRAJ_DS, method=method)
+    arr, _, disp_arr = with_method(elem, method).transfer_array(module.Coordinate(offset.copy()), ds=TRAJ_DS, disp0=disp0)
+    arr_plus, _, _ = with_method(elem, method).transfer_array(module.Coordinate(offset + shift * TRAJ_DELTA), ds=TRAJ_DS)
+    arr_minus, _, _ = with_method(elem, method).transfer_array(module.Coordinate(offset - shift * TRAJ_DELTA), ds=TRAJ_DS)
+    single, _, _ = with_method(elem, method).transfer(module.Coordinate(offset.copy()), disp0=disp0, ds=TRAJ_DS)
+    zero, _, _ = with_method(elem, method).transfer(module.Coordinate(np.zeros(STATE_DIM)), ds=TRAJ_DS)
     return {
         "vector": np.asarray(arr.vector, dtype=float),
         "end": np.asarray(arr.vector, dtype=float)[:, -1],

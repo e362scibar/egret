@@ -73,8 +73,8 @@ class Sextupole(SextupoleABC, NonlinearMultipole):
         Returns:
             Sextupole: Copy of the sextupole.
         '''
-        return Sextupole(self._name, self._length, self._k2, self._kick_x, self._kick_y,
-                         self._dx, self._dy, self._ds, self._tilt, self._info)
+        return self._with_integration_method(Sextupole(self._name, self._length, self._k2, self._kick_x, self._kick_y,
+                         self._dx, self._dy, self._ds, self._tilt, self._info))
 
     def get_k(self, cood: Coordinate) -> Tuple[complex, complex]:
         '''

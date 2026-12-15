@@ -66,6 +66,12 @@ import numpy as np
 import egret.python as pyegret
 import egret.cpp as cppegret
 
+
+def with_method(elem, method):
+    """Set the integration method of an element and return it, for use in a call chain."""
+    elem.set_integration_method(method)
+    return elem
+
 try:
     from IPython.display import display
 except Exception:  # pragma: no cover - fallback for non-IPython execution
@@ -200,7 +206,7 @@ for delta in (0.0, 1.0e-3, -2.0e-3):
 
 for module in (pyegret, cppegret):
     for method in METHODS:
-        tmat = make_dipole(module).transfer_matrix(make_coordinate(module, delta=0.0), 0.1, method)
+        tmat = with_method(make_dipole(module), method).transfer_matrix(make_coordinate(module, delta=0.0), 0.1)
         assert_close(tr(tmat), sector_matrix(LENGTH, ANGLE), err_msg=f"{module.__name__} method={method}")
 print("Case 2 passed: sector-bend transfer matrix parity, analytic form, and delta independence")
 

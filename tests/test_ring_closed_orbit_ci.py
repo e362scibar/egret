@@ -28,6 +28,8 @@ import pytest
 import egret.cpp as cppegret
 import egret.python as pyegret
 
+from _ci_helpers import with_method
+
 N_CELLS = 8
 BEAM_ENERGY_EV = 6.0e9
 QUAD_LENGTH = 0.3
@@ -103,10 +105,10 @@ UPDATE_METHODS = ["symplectic1", "symplectic2", "symplectic4"]
 @pytest.mark.parametrize("method", UPDATE_METHODS)
 @pytest.mark.parametrize("ds", UPDATE_STEP_SIZES)
 def test_update_honors_ds_and_method_in_both_backends(ds, method):
-    """Ring.update(delta, ds, method) has the same signature and result in pyegret and cppegret."""
+    """Ring.update(delta, ds) has the same signature and result in pyegret and cppegret for every method."""
     rings = {backend.__name__: make_ring(backend) for backend in (pyegret, cppegret)}
     for ring in rings.values():
-        assert ring.update(0.0, ds, method)
+        assert with_method(ring, method).update(0.0, ds)
     py, cpp = rings["egret.python"], rings["egret.cpp"]
     assert np.max(np.abs(py.cood0.vector[:4] - cpp.cood0.vector[:4])) < UPDATE_PARITY_ATOL
     assert np.max(np.abs(py.disp0.vector[:4] - cpp.disp0.vector[:4])) < UPDATE_PARITY_ATOL
@@ -115,9 +117,9 @@ def test_update_honors_ds_and_method_in_both_backends(ds, method):
 
 
 def test_pyegret_update_uses_the_requested_method():
-    """The method argument is not ignored: a different method gives a different one-turn matrix."""
+    """The integration method member is not ignored: a different method gives a different one-turn matrix."""
     fine = make_ring(pyegret)
     coarse = make_ring(pyegret)
-    assert fine.update(0.0, 0.1, "symplectic4")
-    assert coarse.update(0.0, 0.1, "symplectic1")
+    assert with_method(fine, "symplectic4").update(0.0, 0.1)
+    assert with_method(coarse, "symplectic1").update(0.0, 0.1)
     assert abs(fine.tune_x - coarse.tune_x) > 0.0

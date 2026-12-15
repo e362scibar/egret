@@ -75,73 +75,69 @@ public:
     // Inherit parent constructor
     using Element::Element;
 
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds, IntegrationMethod method) const
-        noexcept(false) override {
-        PYBIND11_OVERRIDE(egret::Matrix6d,  // return type
-                          Element,          // parent class
-                          transfer_matrix,  // python function name
-                          cood0, ds, method // arguments
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds) const noexcept(false) override {
+        PYBIND11_OVERRIDE(egret::Matrix6d, // return type
+                          Element,         // parent class
+                          transfer_matrix, // python function name
+                          cood0, ds        // arguments
         );
     }
 
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds, IntegrationMethod method) const
-        noexcept(false) override {
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds) const noexcept(false) override {
         PYBIND11_OVERRIDE(egret::Vector6d, // return type
                           Element,         // parent class
                           map_vector,      // python function name
-                          vec0, ds, method // arguments
+                          vec0, ds         // arguments
         );
     }
 
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds, bool endpoint,
-                                      IntegrationMethod method) const noexcept(false) override {
-        PYBIND11_OVERRIDE(egret::Matrix6Xd,          // return type
-                          Element,                   // parent class
-                          map_vector_array,          // python function name
-                          vec0, ds, endpoint, method // arguments
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds, bool endpoint) const
+        noexcept(false) override {
+        PYBIND11_OVERRIDE(egret::Matrix6Xd,  // return type
+                          Element,           // parent class
+                          map_vector_array,  // python function name
+                          vec0, ds, endpoint // arguments
         );
     }
 
     // define return type tuple_of_tmat_array to prevent macro error
     using tuple_of_tmat_array = std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>;
-    tuple_of_tmat_array transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds, bool endpoint,
-                                              IntegrationMethod method) const noexcept(false) override {
-        PYBIND11_OVERRIDE(tuple_of_tmat_array,        // return type
-                          Element,                    // parent class
-                          transfer_matrix_array,      // python function name
-                          cood0, ds, endpoint, method // arguments
+    tuple_of_tmat_array transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds, bool endpoint) const
+        noexcept(false) override {
+        PYBIND11_OVERRIDE(tuple_of_tmat_array,   // return type
+                          Element,               // parent class
+                          transfer_matrix_array, // python function name
+                          cood0, ds, endpoint    // arguments
         );
     }
 
-    egret::Vector6d dispersion(const std::optional<Coordinate> &cood0, double ds, IntegrationMethod method) const
-        noexcept(false) override {
-        PYBIND11_OVERRIDE(egret::Vector6d,  // return type
-                          Element,          // parent class
-                          dispersion,       // python function name
-                          cood0, ds, method // arguments
+    egret::Vector6d dispersion(const std::optional<Coordinate> &cood0, double ds) const noexcept(false) override {
+        PYBIND11_OVERRIDE(egret::Vector6d, // return type
+                          Element,         // parent class
+                          dispersion,      // python function name
+                          cood0, ds        // arguments
         );
     }
 
     // define return type tuple_of_disp_array to prevent macro error
     using tuple_of_disp_array = std::tuple<egret::Matrix6Xd, Eigen::ArrayXd>;
-    tuple_of_disp_array dispersion_array(const std::optional<Coordinate> &cood0, double ds, bool endpoint,
-                                         IntegrationMethod method) const noexcept(false) override {
-        PYBIND11_OVERRIDE(tuple_of_disp_array,        // return type
-                          Element,                    // parent class
-                          dispersion_array,           // python function name
-                          cood0, ds, endpoint, method // arguments
+    tuple_of_disp_array dispersion_array(const std::optional<Coordinate> &cood0, double ds, bool endpoint) const
+        noexcept(false) override {
+        PYBIND11_OVERRIDE(tuple_of_disp_array, // return type
+                          Element,             // parent class
+                          dispersion_array,    // python function name
+                          cood0, ds, endpoint  // arguments
         );
     }
 
     // define return type tuple_of_beam_params to prevent macro error
     using tuple_of_beam_params = std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>;
     tuple_of_beam_params transfer(const Coordinate &cood0, const std::optional<Envelope> &evlp0,
-                                  const std::optional<Dispersion> &disp0, double ds, IntegrationMethod method) const
-        noexcept(false) override {
-        PYBIND11_OVERRIDE(tuple_of_beam_params,           // return type
-                          Element,                        // parent class
-                          transfer,                       // python function name
-                          cood0, evlp0, disp0, ds, method // arguments
+                                  const std::optional<Dispersion> &disp0, double ds) const noexcept(false) override {
+        PYBIND11_OVERRIDE(tuple_of_beam_params,   // return type
+                          Element,                // parent class
+                          transfer,               // python function name
+                          cood0, evlp0, disp0, ds // arguments
         );
     }
 
@@ -155,12 +151,12 @@ public:
 
     using tuple_of_beam_params_from_s = std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>;
     tuple_of_beam_params_from_s transfer_from_s(double s, const Coordinate &cood0, const std::optional<Envelope> &evlp0,
-                                                const std::optional<Dispersion> &disp0, double ds,
-                                                IntegrationMethod method) const noexcept(false) override {
-        PYBIND11_OVERRIDE(tuple_of_beam_params_from_s,       // return type
-                          Element,                           // parent class
-                          transfer_from_s,                   // python function name
-                          s, cood0, evlp0, disp0, ds, method // arguments
+                                                const std::optional<Dispersion> &disp0, double ds) const
+        noexcept(false) override {
+        PYBIND11_OVERRIDE(tuple_of_beam_params_from_s, // return type
+                          Element,                     // parent class
+                          transfer_from_s,             // python function name
+                          s, cood0, evlp0, disp0, ds   // arguments
         );
     }
 
@@ -169,12 +165,11 @@ public:
     tuple_of_beam_param_array_from_s transfer_array_from_s(double s, const Coordinate &cood0,
                                                            const std::optional<Envelope> &evlp0,
                                                            const std::optional<Dispersion> &disp0, double ds,
-                                                           bool endpoint, IntegrationMethod method) const
-        noexcept(false) override {
-        PYBIND11_OVERRIDE(tuple_of_beam_param_array_from_s,            // return type
-                          Element,                                     // parent class
-                          transfer_array_from_s,                       // python function name
-                          s, cood0, evlp0, disp0, ds, endpoint, method // arguments
+                                                           bool endpoint) const noexcept(false) override {
+        PYBIND11_OVERRIDE(tuple_of_beam_param_array_from_s,    // return type
+                          Element,                             // parent class
+                          transfer_array_from_s,               // python function name
+                          s, cood0, evlp0, disp0, ds, endpoint // arguments
         );
     }
 
@@ -182,22 +177,22 @@ public:
     using tuple_of_beam_param_array =
         std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>;
     tuple_of_beam_param_array transfer_array(const Coordinate &cood0, const std::optional<Envelope> &evlp0,
-                                             const std::optional<Dispersion> &disp0, double ds, bool endpoint,
-                                             IntegrationMethod method) const noexcept(false) override {
-        PYBIND11_OVERRIDE(tuple_of_beam_param_array,                // return type
-                          Element,                                  // parent class
-                          transfer_array,                           // python function name
-                          cood0, evlp0, disp0, ds, endpoint, method // arguments
+                                             const std::optional<Dispersion> &disp0, double ds, bool endpoint) const
+        noexcept(false) override {
+        PYBIND11_OVERRIDE(tuple_of_beam_param_array,        // return type
+                          Element,                          // parent class
+                          transfer_array,                   // python function name
+                          cood0, evlp0, disp0, ds, endpoint // arguments
         );
     }
 
     using tuple_of_rad_ints = std::tuple<double, double, double, double, double, double>;
     tuple_of_rad_ints radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
-                                          double ds, IntegrationMethod method) const noexcept(false) override {
-        PYBIND11_OVERRIDE(tuple_of_rad_ints,              // return type
-                          Element,                        // parent class
-                          radiation_integrals,            // python function name
-                          cood0, evlp0, disp0, ds, method // arguments
+                                          double ds) const noexcept(false) override {
+        PYBIND11_OVERRIDE(tuple_of_rad_ints,      // return type
+                          Element,                // parent class
+                          radiation_integrals,    // python function name
+                          cood0, evlp0, disp0, ds // arguments
         );
     }
 };
@@ -454,6 +449,9 @@ PYBIND11_MODULE(cppegret, m) {
         .def(py::init<const std::string &, double, double, double, double, double, double, const std::string &>(),
              py::arg("name"), py::arg("length"), py::arg("angle") = 0.0, py::arg("dx") = 0.0, py::arg("dy") = 0.0,
              py::arg("ds") = 0.0, py::arg("tilt") = 0.0, py::arg("info") = "")
+        .def_property("integration_method", &egret::Element::integration_method,
+                      &egret::Element::set_integration_method)
+        .def("set_integration_method", &egret::Element::set_integration_method, py::arg("method"))
         .def_property("length", static_cast<double (egret::Element::*)() const>(&egret::Element::length),
                       static_cast<void (egret::Element::*)(double)>(&egret::Element::length))
         .def_property("angle", static_cast<double (egret::Element::*)() const>(&egret::Element::angle),
@@ -472,38 +470,30 @@ PYBIND11_MODULE(cppegret, m) {
         .def_property_readonly("indices", &egret::Element::get_indices)
         .def("s_array", static_cast<Eigen::ArrayXd (egret::Element::*)(double, bool) const>(&egret::Element::s_array),
              py::arg("ds") = 0.1, py::arg("endpoint") = true)
-        .def("transfer_matrix", &egret::Element::transfer_matrix, py::arg("cood0") = std::nullopt, py::arg("ds") = 0.1,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+        .def("transfer_matrix", &egret::Element::transfer_matrix, py::arg("cood0") = std::nullopt, py::arg("ds") = 0.1)
         .def("transfer_matrix_array", &egret::Element::transfer_matrix_array, py::arg("cood0") = std::nullopt,
-             py::arg("ds") = 0.1, py::arg("endpoint") = false,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
-        .def("map_vector", &egret::Element::map_vector, py::arg("vec0"), py::arg("ds") = 0.1,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("ds") = 0.1, py::arg("endpoint") = false)
+        .def("map_vector", &egret::Element::map_vector, py::arg("vec0"), py::arg("ds") = 0.1)
         .def("map_vector_array", &egret::Element::map_vector_array, py::arg("vec0"), py::arg("ds") = 0.1,
-             py::arg("endpoint") = false, py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
-        .def("dispersion", &egret::Element::dispersion, py::arg("cood0") = std::nullopt, py::arg("ds") = 0.1,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("endpoint") = false)
+        .def("dispersion", &egret::Element::dispersion, py::arg("cood0") = std::nullopt, py::arg("ds") = 0.1)
         .def("dispersion_array", &egret::Element::dispersion_array, py::arg("cood0") = std::nullopt,
-             py::arg("ds") = 0.1, py::arg("endpoint") = false,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("ds") = 0.1, py::arg("endpoint") = false)
         .def("transfer", &egret::Element::transfer, py::arg("cood0"), py::arg("evlp0") = std::nullopt,
-             py::arg("disp0") = std::nullopt, py::arg("ds") = 0.1,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("disp0") = std::nullopt, py::arg("ds") = 0.1)
         .def("transfer_array", &egret::Element::transfer_array, py::arg("cood0"), py::arg("evlp0") = std::nullopt,
-             py::arg("disp0") = std::nullopt, py::arg("ds") = 0.1, py::arg("endpoint") = false,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("disp0") = std::nullopt, py::arg("ds") = 0.1, py::arg("endpoint") = false)
         .def("partial_element_from_s", &egret::Element::partial_element_from_s, py::arg("s"))
         .def("radiation_integrals", &egret::Element::radiation_integrals, py::arg("cood0"), py::arg("evlp0"),
-             py::arg("disp0"), py::arg("ds") = 0.1, py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("disp0"), py::arg("ds") = 0.1)
         .def("get_element_from_s", &egret::Element::get_element_from_s, py::arg("s"))
         .def("transfer_matrix_from_s", &egret::Element::transfer_matrix_from_s, py::arg("s0"), py::arg("cood0"),
-             py::arg("ds") = 0.1, py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("ds") = 0.1)
         .def("transfer_from_s", &egret::Element::transfer_from_s, py::arg("s"), py::arg("cood0"),
-             py::arg("evlp0") = std::nullopt, py::arg("disp0") = std::nullopt, py::arg("ds") = 0.1,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("evlp0") = std::nullopt, py::arg("disp0") = std::nullopt, py::arg("ds") = 0.1)
         .def("transfer_array_from_s", &egret::Element::transfer_array_from_s, py::arg("s"), py::arg("cood0"),
              py::arg("evlp0") = std::nullopt, py::arg("disp0") = std::nullopt, py::arg("ds") = 0.1,
-             py::arg("endpoint") = true, py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("endpoint") = true)
         .def("get_element", &egret::Element::get_element, py::arg("indices"))
         .def("set_element", &egret::Element::set_element, py::arg("indices"), py::arg("element"))
         .def("get_s", &egret::Element::get_s, py::arg("indices"))
@@ -659,11 +649,9 @@ PYBIND11_MODULE(cppegret, m) {
         .def_property_readonly("I5v", &egret::Ring::I5v)
         .def_property_readonly("I4u", &egret::Ring::I4u)
         .def_property_readonly("I4v", &egret::Ring::I4v)
-        .def("update", &egret::Ring::update, py::arg("delta") = 0.0, py::arg("ds") = 0.1,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+        .def("update", &egret::Ring::update, py::arg("delta") = 0.0, py::arg("ds") = 0.1)
         .def("find_initial_coordinate_of_closed_orbit", &egret::Ring::find_initial_coordinate_of_closed_orbit,
-             py::arg("cood_guess") = std::nullopt, py::arg("ds") = 0.1,
-             py::arg_v("method", egret::Element::SYMPLECTIC4, "SYMPLECTIC4"))
+             py::arg("cood_guess") = std::nullopt, py::arg("ds") = 0.1)
         .def_readonly_static("C_q", &egret::Ring::C_q)
         .def_readonly_static("m_e_eV", &egret::Ring::m_e_eV)
         .def_readwrite_static("tol_cod", &egret::Ring::tol_cod)

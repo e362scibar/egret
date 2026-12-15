@@ -38,6 +38,24 @@ class Element(Object):
 
     @property
     @abstractmethod
+    def integration_method(self) -> str:
+        '''
+        Integration method ('midpoint', 'rk4', 'symplectic1', 'symplectic2', 'symplectic4') of the element.
+        '''
+        pass
+
+    @abstractmethod
+    def set_integration_method(self, method: str) -> None:
+        '''
+        Set the integration method of this element and, for a composite element, of all its descendants.
+
+        Args:
+            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
+        '''
+        pass
+
+    @property
+    @abstractmethod
     def length(self) -> float:
         '''
         Length of the element [m].
@@ -221,14 +239,13 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix of the element.
 
         Args:
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
@@ -236,7 +253,7 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
+    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the element.
@@ -245,7 +262,6 @@ class Element(Object):
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
@@ -254,14 +270,13 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of an element without sub-elements, in the element frame (no alignment offsets).
 
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m] for integration.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the element.
@@ -269,8 +284,7 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
-                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along an element without sub-elements, in the element frame (no alignment offsets).
 
@@ -278,7 +292,6 @@ class Element(Object):
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
@@ -286,14 +299,13 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def dispersion(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def dispersion(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Additive dispersion vector of the element.
 
         Args:
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_px, eta_y, eta_py, eta_z, 0].
@@ -301,7 +313,7 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def dispersion_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
+    def dispersion_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Additive dispersion array along the element.
@@ -310,7 +322,6 @@ class Element(Object):
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Dispersion array of shape (6, N).
@@ -319,7 +330,7 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def transfer(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1, method: str = 'symplectic4') \
+    def transfer(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1) \
         -> Tuple[Coordinate, Envelope, Dispersion]:
         '''
         Calculate the coordinate, envelope, and dispersion after the element.
@@ -329,7 +340,6 @@ class Element(Object):
             evlp0 Envelope: Initial beam envelope (optional).
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             Coordinate: Coordinate after the element.
@@ -340,7 +350,7 @@ class Element(Object):
 
     @abstractmethod
     def transfer_array(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                       ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
+                       ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
         '''
         Calculate the coordinate array along the element.
@@ -351,7 +361,6 @@ class Element(Object):
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             CoordinateArray: Coordinate array along the element.
@@ -361,7 +370,7 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1, method: str = 'symplectic4') \
+    def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1) \
         -> Tuple[float, float, float]:
         '''
         Calculate radiation integrals.
@@ -371,7 +380,6 @@ class Element(Object):
             evlp0 Envelope: Initial envelope.
             disp0 Dispersion: Initial dispersion.
             ds float: Maximum step size [m].
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             Tuple[float, float, float, float, float, float]: Radiation integrals I2, I4, I5u, I5v, I4u, and I4v.
@@ -393,7 +401,7 @@ class Element(Object):
         pass
 
     @abstractmethod
-    def transfer_matrix_from_s(self, s: float, cood0: Coordinate, ds: float = 0.1, method: str = 'symplectic4') \
+    def transfer_matrix_from_s(self, s: float, cood0: Coordinate, ds: float = 0.1) \
         -> npt.NDArray[np.floating]:
         '''
         Transfer matrices from the given longitudinal position to the end of the element.
@@ -402,7 +410,6 @@ class Element(Object):
             s float: Longitudinal position [m].
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}') (not used in the base class).
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix from s to the end of the element.
@@ -424,7 +431,7 @@ class Element(Object):
 
     @abstractmethod
     def transfer_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                        ds: float = 0.1, method: str = 'symplectic4') \
+                        ds: float = 0.1) \
         -> Tuple[Coordinate, Envelope, Dispersion]:
         '''
         Calculate the coordinate, envelope, and dispersion from the specified start point to the end of the element.
@@ -435,7 +442,6 @@ class Element(Object):
             evlp0 Envelope: Initial beam envelope (optional).
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m] for integration.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             Coordinate: Coordinate after the element.
@@ -446,7 +452,7 @@ class Element(Object):
 
     @abstractmethod
     def transfer_array_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                              ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
+                              ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
         '''
         Calculate the coordinate array, envelope array, and dispersion array from the specified start point to the end of the element.
@@ -458,7 +464,6 @@ class Element(Object):
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             CoordinateArray: Coordinate array along the element.

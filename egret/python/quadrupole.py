@@ -154,8 +154,8 @@ class Quadrupole(QuadruopoleABC, Element):
         Returns:
             Quadrupole: Copied quadrupole element.
         '''
-        return Quadrupole(self._name, self._length, self._k1,
-                          self._dx, self._dy, self._ds, self._tilt, self._info, self._kick_x, self._kick_y)
+        return self._with_integration_method(Quadrupole(self._name, self._length, self._k1,
+                          self._dx, self._dy, self._ds, self._tilt, self._info, self._kick_x, self._kick_y))
 
     def _is_zero_gradient(self) -> bool:
         '''
@@ -216,21 +216,20 @@ class Quadrupole(QuadruopoleABC, Element):
         force_x, force_y = self._steering_force()
         return PlaneStrength(k=self._k1, f=force_x), PlaneStrength(k=-self._k1, f=force_y)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the quadrupole.
 
         Args:
             cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration. (Not used in the Quadrupole class.)
-            method str: Integration method. (Not used in the Quadrupole class.)
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
         return self._map(cood0, np.array([self._length]))[1][0]
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
+    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the quadrupole.
@@ -239,7 +238,6 @@ class Quadrupole(QuadruopoleABC, Element):
             cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method. (Not used in the Quadrupole class.)
 
         Returns:
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
@@ -276,22 +274,20 @@ class Quadrupole(QuadruopoleABC, Element):
         strength_x, strength_y = self._plane_strengths()
         return linear_magnet_map(vec0, s, strength_x, strength_y, self._tilt)
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the quadrupole.
 
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m] (not used in the Quadrupole class).
-            method str: Integration method (not used in the Quadrupole class).
 
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the quadrupole.
         '''
         return self._map_vector(vec0, np.array([self._length]))[0][:, 0]
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
-                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the quadrupole.
 
@@ -299,7 +295,6 @@ class Quadrupole(QuadruopoleABC, Element):
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method (not used in the Quadrupole class).
 
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N).

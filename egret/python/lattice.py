@@ -80,6 +80,6 @@ class Lattice(LatticeABC, Element):
         Returns:
             Lattice: Copy of the lattice.
         '''
-        return Lattice(self.name, self.elements,
+        return self._with_integration_method(Lattice(self.name, self.elements,
                        self.dx, self.dy, self.ds,
-                       self.tilt, self.info)
+                       self.tilt, self.info))

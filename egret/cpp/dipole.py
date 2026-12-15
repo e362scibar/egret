@@ -166,8 +166,8 @@ class Dipole(DipoleABC, Element):
         Returns:
             Dipole: Copied dipole element.
         '''
-        return Dipole(self.instance.name, self.instance.length, self.instance.angle,
+        return self._with_integration_method(Dipole(self.instance.name, self.instance.length, self.instance.angle,
                       self.instance.k1, self.instance.e1, self.instance.e2,
                       self.instance.h1, self.instance.h2,
                       self.instance.dx, self.instance.dy, self.instance.ds,
-                      self.instance.tilt, self.instance.info)
+                      self.instance.tilt, self.instance.info))

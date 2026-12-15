@@ -46,16 +46,13 @@ egret::Drift::transfer_matrix_array(const double length, const double ds, const 
     return std::make_tuple(M_array, s_ary);
 }
 
-egret::Vector6d egret::Drift::map_vector(const egret::Vector6d &vec0, const double ds,
-                                         const IntegrationMethod method) const noexcept(false) {
+egret::Vector6d egret::Drift::map_vector(const egret::Vector6d &vec0, const double ds) const noexcept(false) {
     (void)ds;
-    (void)method;
     return eu::drift_map(vec0, length_);
 }
 
-egret::Matrix6Xd egret::Drift::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
-                                                const IntegrationMethod method) const noexcept(false) {
-    (void)method;
+egret::Matrix6Xd egret::Drift::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint) const
+    noexcept(false) {
     const auto s_ary = s_array(length_, ds, endpoint);
     egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
     for (const size_t i : std::views::iota(0u, static_cast<size_t>(s_ary.size()))) {

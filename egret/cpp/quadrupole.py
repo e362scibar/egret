@@ -161,7 +161,7 @@ class Quadrupole(QuadrupoleABC, Element):
         Returns:
             Quadrupole: A copy of this quadrupole magnet.
         '''
-        return Quadrupole(self.instance.name, self.instance.length, self.instance.k1,
+        return self._with_integration_method(Quadrupole(self.instance.name, self.instance.length, self.instance.k1,
                           self.instance.dx, self.instance.dy, self.instance.ds,
                           self.instance.tilt, self.instance.info,
-                          self.instance.kick_x, self.instance.kick_y)
+                          self.instance.kick_x, self.instance.kick_y))

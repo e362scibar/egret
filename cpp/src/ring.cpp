@@ -71,6 +71,7 @@ egret::Ring::Ring(const std::string &name, const std::vector<std::shared_ptr<Ele
  */
 std::shared_ptr<egret::Element> egret::Ring::clone() const noexcept(false) {
     auto newring = std::make_shared<Ring>(name_, *elements_, energy_, info_);
+    newring->integration_method_ = integration_method_;
     newring->cood0_ = cood0_;
     newring->evlp0_ = evlp0_;
     newring->disp0_ = disp0_;
@@ -89,16 +90,15 @@ std::shared_ptr<egret::Element> egret::Ring::clone() const noexcept(false) {
  * @brief Update the ring parameters (tunes, etc.)
  * @param delta Relative momentum deviation
  * @param ds Longitudinal step size
- * @param method Integration method
  * @return bool True if the update was successful, false otherwise
  */
-bool egret::Ring::update(const double delta, const double ds, const IntegrationMethod method) noexcept(false) {
+bool egret::Ring::update(const double delta, const double ds) noexcept(false) {
     // find closed orbit
     bool converged = false;
     try {
         // Warm start from the previous closed orbit; falls back to the simplex search if Newton does not converge
         const Coordinate cood_guess(coordinate_at_delta(delta, cood0_.vector().head<4>()));
-        cood0_ = find_initial_coordinate_of_closed_orbit(cood_guess, ds, method);
+        cood0_ = find_initial_coordinate_of_closed_orbit(cood_guess, ds);
         converged = true;
     } catch (const std::runtime_error &e) {
         std::cout << "Error in finding closed orbit: " << e.what() << std::endl;
@@ -106,10 +106,10 @@ bool egret::Ring::update(const double delta, const double ds, const IntegrationM
         cood0_ = coordinate_at_delta(delta);
     }
     // One-turn transfer matrix
-    const egret::Matrix6d M6 = transfer_matrix(cood0_, ds, method);
+    const egret::Matrix6d M6 = transfer_matrix(cood0_, ds);
     const Eigen::Matrix4d M = M6.block<4, 4>(0, 0);
     // Initial dispersion
-    const egret::Vector6d disp = dispersion(cood0_, ds, method);
+    const egret::Vector6d disp = dispersion(cood0_, ds);
     // eta_z is not periodic and is set to zero
     egret::Vector6d disp0 = egret::Vector6d::Zero();
     disp0.head<4>() = (Eigen::Matrix4d::Identity() - M).partialPivLu().solve(disp.head<4>());
@@ -164,7 +164,7 @@ bool egret::Ring::update(const double delta, const double ds, const IntegrationM
     if (tune_y_ < 0.0) {
         tune_y_ += 1.0;
     }
-    std::tie(I2_, I4_, I5u_, I5v_, I4u_, I4v_) = radiation_integrals(cood0_, evlp0_, disp0_, ds, method);
+    std::tie(I2_, I4_, I5u_, I5v_, I4u_, I4v_) = radiation_integrals(cood0_, evlp0_, disp0_, ds);
     const double lgamma = energy_ / m_e_eV;
     emittance_x_ = C_q * lgamma * lgamma * I5u_ / (I2_ - I4u_);
     emittance_y_ = C_q * lgamma * lgamma * I5v_ / (I2_ - I4v_);
@@ -183,20 +183,18 @@ namespace {
     bool func_eval_failed = false;
     // Objective function for GSL minimizer to find closed orbit
     double eval_func_cod(const gsl_vector *v, void *params) {
-        using IntegrationMethod = egret::Element::IntegrationMethod;
         Eigen::Vector4d x;
         for (size_t i = 0; i < ::DIM; ++i) {
             x(i) = gsl_vector_get(v, i);
         }
-        const std::tuple<const egret::Ring *, double, double, IntegrationMethod> *eval_params =
-            static_cast<std::tuple<const egret::Ring *, double, double, IntegrationMethod> *>(params);
+        const std::tuple<const egret::Ring *, double, double> *eval_params =
+            static_cast<std::tuple<const egret::Ring *, double, double> *>(params);
         const egret::Ring *ring = std::get<0>(*eval_params);
         const double delta = std::get<1>(*eval_params);
         const double ds = std::get<2>(*eval_params);
-        const egret::Element::IntegrationMethod method = std::get<3>(*eval_params);
         const egret::Coordinate cood0 = coordinate_at_delta(delta, x);
         const auto cood1 =
-            std::get<0>(ring->transfer(cood0, std::nullopt, std::nullopt, ds, method)); // Coordinate after one turn
+            std::get<0>(ring->transfer(cood0, std::nullopt, std::nullopt, ds)); // Coordinate after one turn
         const double norm = (cood1.vector().head<4>() - x).norm();
         if (std::isnan(norm) || std::isinf(norm)) {
             func_eval_failed = true;
@@ -219,13 +217,11 @@ namespace {
      * @param delta  Relative momentum deviation.
      * @param x      Transverse vector [x, px, y, py].
      * @param ds     Longitudinal step size.
-     * @param method Integration method.
      * @return Residual vector.
      */
     Eigen::Vector4d closed_orbit_residual(const egret::Ring &ring, const double delta, const Eigen::Vector4d &x,
-                                          const double ds, const egret::Element::IntegrationMethod method) {
-        const auto end =
-            std::get<0>(ring.transfer(coordinate_at_delta(delta, x), std::nullopt, std::nullopt, ds, method));
+                                          const double ds) {
+        const auto end = std::get<0>(ring.transfer(coordinate_at_delta(delta, x), std::nullopt, std::nullopt, ds));
         return end.vector().head<4>() - x;
     }
 
@@ -240,17 +236,15 @@ namespace {
      * @param delta  Relative momentum deviation.
      * @param x      Closed-orbit estimate [x, px, y, py].
      * @param ds     Longitudinal step size.
-     * @param method Integration method.
      * @return Refined transverse vector.
      */
     Eigen::Vector4d refine_closed_orbit_newton(const egret::Ring &ring, const double delta, Eigen::Vector4d x,
-                                               const double ds, const egret::Element::IntegrationMethod method) {
-        Eigen::Vector4d r = closed_orbit_residual(ring, delta, x, ds, method);
+                                               const double ds) {
+        Eigen::Vector4d r = closed_orbit_residual(ring, delta, x, ds);
         for (int iter = 0; iter < MAX_NEWTON_ITER_COD && r.norm() > NEWTON_RESIDUAL_TOL_COD; ++iter) {
-            const Eigen::Matrix4d m =
-                ring.transfer_matrix(coordinate_at_delta(delta, x), ds, method).topLeftCorner<4, 4>();
+            const Eigen::Matrix4d m = ring.transfer_matrix(coordinate_at_delta(delta, x), ds).topLeftCorner<4, 4>();
             const Eigen::Vector4d x_new = x - (m - Eigen::Matrix4d::Identity()).partialPivLu().solve(r);
-            const Eigen::Vector4d r_new = closed_orbit_residual(ring, delta, x_new, ds, method);
+            const Eigen::Vector4d r_new = closed_orbit_residual(ring, delta, x_new, ds);
             if (!(r_new.norm() < r.norm())) {
                 break;
             }
@@ -267,21 +261,19 @@ namespace {
  * @return egret::Coordinate Initial coordinate of the closed orbit
  * @throws std::runtime_error if the minimization fails to converge
  */
-egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess, const double ds,
-                                                                       const IntegrationMethod method) const
-    noexcept(false) {
+egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess,
+                                                                       const double ds) const noexcept(false) {
     // A good guess (e.g. the previous closed orbit) is often refined to convergence by Newton iterations alone
     {
         const Eigen::Vector4d x_guess = cood_guess.vector().head<4>();
-        const Eigen::Vector4d x_newton = refine_closed_orbit_newton(*this, cood_guess.delta(), x_guess, ds, method);
-        const double residual = closed_orbit_residual(*this, cood_guess.delta(), x_newton, ds, method).norm();
+        const Eigen::Vector4d x_newton = refine_closed_orbit_newton(*this, cood_guess.delta(), x_guess, ds);
+        const double residual = closed_orbit_residual(*this, cood_guess.delta(), x_newton, ds).norm();
         if (std::isfinite(residual) && residual < tol_cod) {
             return coordinate_at_delta(cood_guess.delta(), x_newton);
         }
     }
     // Set up GSL minimizer
-    std::tuple<const Ring *, double, double, IntegrationMethod> params =
-        std::make_tuple(this, cood_guess.delta(), ds, method);
+    std::tuple<const Ring *, double, double> params = std::make_tuple(this, cood_guess.delta(), ds);
     ::gsl_multimin_function f;
     f.n = ::DIM;
     f.f = &eval_func_cod;
@@ -335,6 +327,6 @@ egret::Coordinate egret::Ring::find_initial_coordinate_of_closed_orbit(const Coo
     gsl_multimin_fminimizer_free(s);
     gsl_vector_free(x);
     gsl_vector_free(step_size);
-    result_vector = refine_closed_orbit_newton(*this, cood_guess.delta(), result_vector, ds, method);
+    result_vector = refine_closed_orbit_newton(*this, cood_guess.delta(), result_vector, ds);
     return coordinate_at_delta(cood_guess.delta(), result_vector);
 }

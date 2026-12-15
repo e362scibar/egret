@@ -60,6 +60,8 @@ protected:
     double dx_, dy_, ds_, tilt_;
     //! Additional info string
     std::string info_;
+    //! Integration method used by the tracking functions (set recursively for composite elements)
+    IntegrationMethod integration_method_{IntegrationMethod::SYMPLECTIC4};
     //! Vector of child elements (for composite elements)
     std::optional<std::vector<std::shared_ptr<Element>>> elements_{std::nullopt};
     //! indices
@@ -71,10 +73,9 @@ protected:
      * @param evlp Envelope (optional), updated in place.
      * @param disp Dispersion (optional), updated in place.
      * @param ds Maximum step size [m]
-     * @param method Integration method
      */
-    void propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp, double ds,
-                        IntegrationMethod method) const noexcept(false);
+    void propagate_leaf(Coordinate &cood, std::optional<Envelope> &evlp, std::optional<Dispersion> &disp,
+                        double ds) const noexcept(false);
 
     /**
      * @brief Propagate arrays through a leaf element (no alignment offsets).
@@ -83,15 +84,24 @@ protected:
      * @param disp Initial dispersion (optional)
      * @param ds Maximum step size [m]
      * @param endpoint Whether to include the endpoint
-     * @param method Integration method
      * @return Coordinate, envelope, and dispersion arrays.
      */
     std::tuple<std::optional<CoordinateArray>, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
     propagate_leaf_array(const Coordinate &cood, const std::optional<Envelope> &evlp,
-                         const std::optional<Dispersion> &disp, double ds, bool endpoint,
-                         IntegrationMethod method) const noexcept(false);
+                         const std::optional<Dispersion> &disp, double ds, bool endpoint) const noexcept(false);
 
 public:
+    /// @brief Integration method used by the tracking and transfer-matrix functions of this element.
+    /// @return Integration method. For a composite element, the value last given to set_integration_method().
+    IntegrationMethod integration_method() const noexcept {
+        return integration_method_;
+    }
+
+    /// @brief Set the integration method of this element and, for a composite element, of all its descendants.
+    /// @param method New integration method
+    /// @note Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring::update() again.
+    virtual void set_integration_method(IntegrationMethod method);
+
     /**
      * @brief Construct a new Element object
      * @param name Object name
@@ -232,50 +242,42 @@ public:
      *        The transfer matrix at vec0 is the Jacobian of this map.
      * @param vec0 Initial canonical vector (x, px, y, py, z, delta)
      * @param ds Maximum step size [m]
-     * @param method Integration method
      * @return Canonical vector at the end of the element.
      */
-    virtual egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
-                                       IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    virtual egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false);
 
     /**
      * @brief Canonical map array along a leaf element in the element frame (no alignment offsets).
      * @param vec0 Initial canonical vector (x, px, y, py, z, delta)
      * @param ds Maximum step size [m]
      * @param endpoint Whether to include the endpoint
-     * @param method Integration method
      * @return 6 x N canonical vectors on the grid of s_array(ds, endpoint).
      */
-    virtual egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false,
-                                              IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    virtual egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false) const
         noexcept(false);
 
     // Get the transfer matrix of the element
-    virtual egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
-                                            IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
-        noexcept(false);
+    virtual egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt,
+                                            double ds = 0.1) const noexcept(false);
 
     // Get an array of transfer matrices through the element
     virtual std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
     transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
-                          const bool endpoint = false, IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
-        noexcept(false);
+                          const bool endpoint = false) const noexcept(false);
 
     // Get the additive dispersion vector of the element.
-    virtual egret::Vector6d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
-                                       IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    virtual egret::Vector6d dispersion(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
+        noexcept(false);
 
     // Get an array of additive dispersion vectors for the element.
     virtual std::tuple<egret::Matrix6Xd, Eigen::ArrayXd>
     dispersion_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
-                     const bool endpoint = false, IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
-        noexcept(false);
+                     const bool endpoint = false) const noexcept(false);
 
     // Transfer a single coordinate through the element
     virtual std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>
     transfer(const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
-             const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1,
-             IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+             const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1) const noexcept(false);
 
     // Get a partial element starting from the specified longitudinal position
     virtual std::shared_ptr<Element> partial_element_from_s(double s) const noexcept(false);
@@ -283,25 +285,24 @@ public:
     // Transfer coordinate, envelope, and dispersion from a given longitudinal position
     virtual std::tuple<Coordinate, std::optional<Envelope>, std::optional<Dispersion>>
     transfer_from_s(double s, const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
-                    const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1,
-                    IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+                    const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1) const noexcept(false);
 
     // Transfer coordinate array, envelope array, and dispersion array from a given longitudinal position
     virtual std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
     transfer_array_from_s(double s, const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
-                          const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1, bool endpoint = true,
-                          IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+                          const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1,
+                          bool endpoint = true) const noexcept(false);
 
     // Transfer coordinate array through the element
     virtual std::tuple<CoordinateArray, std::optional<EnvelopeArray>, std::optional<DispersionArray>>
     transfer_array(const Coordinate &cood0, const std::optional<Envelope> &evlp0 = std::nullopt,
-                   const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1, bool endpoint = false,
-                   IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+                   const std::optional<Dispersion> &disp0 = std::nullopt, double ds = 0.1, bool endpoint = false) const
+        noexcept(false);
 
     // Calculate radiation integrals through the element
     virtual std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
-                        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false);
+    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1) const
+        noexcept(false);
 
     // Simpson's rule integration
     static double simpson_integration(const Eigen::ArrayXd &y_array, double dx) noexcept(false);
@@ -310,8 +311,7 @@ public:
     virtual std::tuple<const Element &, double> get_element_from_s(double s) const noexcept(false);
 
     // Get transfer matrix from s to the end of the element
-    virtual egret::Matrix6d transfer_matrix_from_s(double s, const Coordinate &cood0, double ds = 0.1,
-                                                   IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    virtual egret::Matrix6d transfer_matrix_from_s(double s, const Coordinate &cood0, double ds = 0.1) const
         noexcept(false);
 
     // Get element at given indices if elements_ is set

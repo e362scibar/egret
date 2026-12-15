@@ -352,21 +352,20 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         n_step, _ = self.get_step(ds)
         return max(n_step - int(not endpoint), 0)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the integrated map) of the multipole magnet.
 
         Args:
             cood0 Coordinate: Initial coordinate in the lab frame (offsets are applied). Zero element-frame coordinate if omitted.
             ds float: Maximum step size [m] for integration.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        return self.transfer_matrix_array(cood0, ds, True, method)[0][-1] if self._length != 0.0 else np.eye(STATE_DIM)
+        return self.transfer_matrix_array(cood0, ds, True)[0][-1] if self._length != 0.0 else np.eye(STATE_DIM)
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
+    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the multipole magnet.
@@ -375,7 +374,6 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             cood0 Coordinate: Initial coordinate in the lab frame (offsets are applied). Zero element-frame coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
@@ -390,7 +388,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             vec = np.array(cood.vector, dtype=float)
         _, s_step = self.get_step(ds)
         s = self.s_array(ds, endpoint)
-        step_method = self.get_step_method(method)
+        step_method = self.get_step_method(self._integration_method)
         tmat = np.eye(STATE_DIM)
         tmat_list = [tmat.copy()]
         for _ in range(self._n_loop(ds, endpoint)):
@@ -399,27 +397,25 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             tmat_list.append(tmat.copy())
         return np.array(tmat_list), s
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the multipole magnet in the element frame.
 
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m] for integration.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the element.
         '''
         n_step, s_step = self.get_step(ds)
-        step_method = self.get_step_method(method)
+        step_method = self.get_step_method(self._integration_method)
         vec = np.array(vec0, dtype=float)
         for _ in range(n_step):
             _, vec = step_method(vec, s_step, False)
         return vec
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
-                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the multipole magnet in the element frame.
 
@@ -427,13 +423,12 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
         '''
         _, s_step = self.get_step(ds)
-        step_method = self.get_step_method(method)
+        step_method = self.get_step_method(self._integration_method)
         vec = np.array(vec0, dtype=float)
         vec_list = [vec]
         for _ in range(self._n_loop(ds, endpoint)):

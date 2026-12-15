@@ -73,35 +73,30 @@ egret::util::LinearMagnetMap egret::Dipole::magnet_map(const egret::Vector6d &ve
     return util::linear_magnet_map(vec0, s, strength_x, strength_y, 0.0);
 }
 
-egret::Matrix6d egret::Dipole::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds,
-                                               const IntegrationMethod method) const noexcept(false) {
+egret::Matrix6d egret::Dipole::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
+    noexcept(false) {
     (void)ds;
-    (void)method;
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     const auto [strength_x, strength_y] = plane_strengths(vec0(egret::IDX_DELTA));
     return util::linear_magnet_point(vec0, length_, strength_x, strength_y, 0.0).jacobian;
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-egret::Dipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds, const bool endpoint,
-                                     const IntegrationMethod method) const noexcept(false) {
-    (void)method;
+egret::Dipole::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds, const bool endpoint) const
+    noexcept(false) {
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
     return std::make_tuple(magnet_map(vec0, s_ary).jacobians, s_ary);
 }
 
-egret::Vector6d egret::Dipole::map_vector(const egret::Vector6d &vec0, const double ds,
-                                          const IntegrationMethod method) const noexcept(false) {
+egret::Vector6d egret::Dipole::map_vector(const egret::Vector6d &vec0, const double ds) const noexcept(false) {
     (void)ds;
-    (void)method;
     const auto [strength_x, strength_y] = plane_strengths(vec0(egret::IDX_DELTA));
     return util::linear_magnet_point(vec0, length_, strength_x, strength_y, 0.0).vector;
 }
 
-egret::Matrix6Xd egret::Dipole::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,
-                                                 const IntegrationMethod method) const noexcept(false) {
-    (void)method;
+egret::Matrix6Xd egret::Dipole::map_vector_array(const egret::Vector6d &vec0, const double ds,
+                                                 const bool endpoint) const noexcept(false) {
     return magnet_map(vec0, Element::s_array(ds, endpoint)).vectors;
 }
 
@@ -117,8 +112,10 @@ std::shared_ptr<egret::Element> egret::Dipole::partial_element_from_s(const doub
     }
     const double length = length_ - s;
     const double angle = (length_ == 0.0) ? angle_ : angle_ * length / length_;
-    return std::make_shared<Dipole>(name() + "_part_from_" + std::to_string(s), length, angle, k1_, e1_, e2_, h1_, h2_,
-                                    dx_, dy_, ds_ + s, tilt_, info_);
+    auto elem = std::make_shared<Dipole>(name() + "_part_from_" + std::to_string(s), length, angle, k1_, e1_, e2_, h1_,
+                                         h2_, dx_, dy_, ds_ + s, tilt_, info_);
+    elem->integration_method_ = integration_method_;
+    return elem;
 }
 
 /**
@@ -127,15 +124,13 @@ std::shared_ptr<egret::Element> egret::Dipole::partial_element_from_s(const doub
  * @param evlp0 Initial envelope
  * @param disp0 Initial dispersion
  * @param ds Maximum step size (m)
- * @param method Integration method
  * @return std::tuple<double, double, double, double, double, double> Tuple of radiation integrals I2, I4, I5u, I5v, I4u, I4v
  */
 std::tuple<double, double, double, double, double, double>
 egret::Dipole::radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0,
-                                   const double ds, const IntegrationMethod method) const noexcept(false) {
-    (void)method; // unused parameter
+                                   const double ds) const noexcept(false) {
     const double kappa = angle_ / length_;
-    const auto &[cood_array, evlp_array, disp_array] = transfer_array(cood0, evlp0, disp0, ds, true, method);
+    const auto &[cood_array, evlp_array, disp_array] = transfer_array(cood0, evlp0, disp0, ds, true);
     const size_t n = evlp_array->size();
     Eigen::Matrix<double, 4, Eigen::Dynamic> dispuv(4, n);
     for (const size_t i : std::views::iota(0u, n)) {

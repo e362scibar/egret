@@ -32,7 +32,7 @@ import pytest
 import egret.cpp as cppegret
 import egret.python as pyegret
 
-from _ci_helpers import (METHODS, SYMPLECTIC_J6, assert_close, drift_map_reference, drift_matrix,
+from _ci_helpers import (with_method, METHODS, SYMPLECTIC_J6, assert_close, drift_map_reference, drift_matrix,
                          numerical_jacobian)
 
 LENGTH = 1.5
@@ -78,7 +78,7 @@ def test_copy_is_independent(backend):
 @pytest.mark.parametrize("method", METHODS)
 def test_transfer_matrix_is_analytic_for_every_method(backend, method):
     drift = backend.Drift("D", LENGTH)
-    tmat = drift.transfer_matrix(make_coordinate(backend), 0.1, method)
+    tmat = with_method(drift, method).transfer_matrix(make_coordinate(backend), 0.1)
     assert_close(tmat, drift_matrix(LENGTH, COORD_VECTOR), err_msg=f"{backend.__name__} {method}")
 
 

@@ -187,7 +187,6 @@ public:
     using StepFuncPtr = StepResult (NonlinearMultipole::*)(const egret::Vector6d &, double, bool) const;
 
     /// @brief Get the single-step integration method.
-    /// @param method Integration method.
     /// @return Pointer to the member function performing one step.
     StepFuncPtr get_step_func_ptr(const IntegrationMethod method) const {
         switch (method) {
@@ -209,40 +208,31 @@ public:
     /// @brief Transfer matrix (Jacobian of the integrated map) in the element frame.
     /// @param cood0 Initial coordinate (zero if omitted).
     /// @param ds Maximum step size [m].
-    /// @param method Integration method.
     /// @return 6x6 transfer matrix.
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
-                                    const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
         noexcept(false) override;
 
     /// @brief Transfer matrix array along the element in the element frame.
     /// @param cood0 Initial coordinate (zero if omitted).
     /// @param ds Maximum step size [m].
     /// @param endpoint Include the endpoint if true.
-    /// @param method Integration method.
     /// @return Transfer matrices and positions.
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1, bool endpoint = false,
-                          const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
-        noexcept(false) override;
+    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
+                          bool endpoint = false) const noexcept(false) override;
 
     /// @brief Canonical map in the element frame.
     /// @param vec0 Initial canonical vector.
     /// @param ds Maximum step size [m].
-    /// @param method Integration method.
     /// @return Final canonical vector.
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
-                               const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
-        noexcept(false) override;
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
     /// @brief Canonical map array along the element in the element frame.
     /// @param vec0 Initial canonical vector.
     /// @param ds Maximum step size [m].
     /// @param endpoint Include the endpoint if true.
-    /// @param method Integration method.
     /// @return Canonical vectors with shape (6, N).
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true,
-                                      const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true) const
         noexcept(false) override;
 
     /**
@@ -259,18 +249,17 @@ public:
      * @param evlp0 Initial envelope
      * @param disp0 Initial dispersion
      * @param ds Step size for integration
-     * @param method Integration method (not used here)
      * @return std::tuple<double, double, double, double, double, double>
      *         Radiation integrals (I1, I2, I3, I4, I5, I6)
      */
-    std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
-                        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override {
-        (void)cood0;  // unused parameter
-        (void)evlp0;  // unused parameter
-        (void)disp0;  // unused parameter
-        (void)ds;     // unused parameter
-        (void)method; // unused parameter
+    std::tuple<double, double, double, double, double, double> radiation_integrals(const Coordinate &cood0,
+                                                                                   const Envelope &evlp0,
+                                                                                   const Dispersion &disp0,
+                                                                                   double ds = 0.1) const override {
+        (void)cood0; // unused parameter
+        (void)evlp0; // unused parameter
+        (void)disp0; // unused parameter
+        (void)ds;    // unused parameter
         return std::make_tuple(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }
 };

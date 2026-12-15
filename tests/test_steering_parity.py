@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.5
+#       jupytext_version: 1.19.3
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -67,6 +67,12 @@ import numpy as np
 
 import egret.python as pyegret
 import egret.cpp as cppegret
+
+
+def with_method(elem, method):
+    """Set the integration method of an element and return it, for use in a call chain."""
+    elem.set_integration_method(method)
+    return elem
 
 try:
     from IPython.display import display
@@ -189,7 +195,7 @@ assert_close(make_steering(cppegret).transfer_matrix(), expected_tmat, err_msg="
 
 for module in (pyegret, cppegret):
     for method in METHODS:
-        tmat = make_steering(module).transfer_matrix(make_coordinate(module), 0.1, method)
+        tmat = with_method(make_steering(module), method).transfer_matrix(make_coordinate(module), 0.1)
         assert_close(tmat, expected_tmat, err_msg=f"{module.__name__} method={method}")
 
 for endpoint in (True, False):

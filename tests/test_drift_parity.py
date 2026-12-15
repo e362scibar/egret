@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.5
+#       jupytext_version: 1.19.3
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -62,6 +62,12 @@ import numpy as np
 
 import egret.python as pyegret
 import egret.cpp as cppegret
+
+
+def with_method(elem, method):
+    """Set the integration method of an element and return it, for use in a call chain."""
+    elem.set_integration_method(method)
+    return elem
 
 try:
     from IPython.display import display
@@ -161,7 +167,7 @@ for module in (pyegret, cppegret):
     shifted = make_drift(module, dx=1.0e-3, dy=-2.0e-3, tilt=0.4).transfer_matrix()
     assert_close(shifted, expected, err_msg=f"{module.__name__} offsets/tilt change matrix")
     for method in METHODS:
-        assert_close(make_drift(module).transfer_matrix(make_coordinate(module), 0.1, method), expected,
+        assert_close(with_method(make_drift(module), method).transfer_matrix(make_coordinate(module), 0.1), expected,
                      err_msg=f"{module.__name__} method {method}")
 print("Case 2 passed: transfer matrix parity; tilt, offsets, and method do not change it")
 

@@ -28,6 +28,8 @@ import pytest
 import egret.cpp as cppegret
 import egret.python as pyegret
 
+from _ci_helpers import with_method
+
 METHODS = ["midpoint", "rk4", "symplectic1", "symplectic2", "symplectic4"]
 DS = 0.1
 # Large amplitude, so that the sextupole and octupole kicks make the Jacobian depend on the method
@@ -68,8 +70,8 @@ def test_transfer_matrix_parity_follows_method(method):
     """cppegret and pyegret transfer matrices agree for every integration method."""
     py = pyegret.Coordinate(START.copy())
     cpp = cppegret.Coordinate(START.copy())
-    m_py = make_lattice(pyegret).transfer_matrix(py, DS, method)
-    m_cpp = make_lattice(cppegret).transfer_matrix(cpp, DS, method)
+    m_py = with_method(make_lattice(pyegret), method).transfer_matrix(py, DS)
+    m_cpp = with_method(make_lattice(cppegret), method).transfer_matrix(cpp, DS)
     assert np.max(np.abs(m_py - m_cpp)) < PARITY_ATOL
 
 
@@ -77,14 +79,14 @@ def test_transfer_matrix_parity_follows_method(method):
 def test_transfer_matrix_array_end_matches_transfer_matrix(method):
     """The last row of transfer_matrix_array equals transfer_matrix for the same method (pyegret)."""
     lat = make_lattice(pyegret)
-    array, _ = lat.transfer_matrix_array(pyegret.Coordinate(START.copy()), DS, True, method)
-    assert np.max(np.abs(array[-1] - lat.transfer_matrix(pyegret.Coordinate(START.copy()), DS, method))) < PARITY_ATOL
+    array, _ = with_method(lat, method).transfer_matrix_array(pyegret.Coordinate(START.copy()), DS, True)
+    assert np.max(np.abs(array[-1] - with_method(lat, method).transfer_matrix(pyegret.Coordinate(START.copy()), DS))) < PARITY_ATOL
 
 
 def test_transfer_matrix_depends_on_method():
     """Guard: the test lattice is sensitive to the method, so the parity tests above are meaningful."""
-    m1 = make_lattice(pyegret).transfer_matrix(pyegret.Coordinate(START.copy()), DS, "symplectic1")
-    m4 = make_lattice(pyegret).transfer_matrix(pyegret.Coordinate(START.copy()), DS, "symplectic4")
+    m1 = with_method(make_lattice(pyegret), "symplectic1").transfer_matrix(pyegret.Coordinate(START.copy()), DS)
+    m4 = with_method(make_lattice(pyegret), "symplectic4").transfer_matrix(pyegret.Coordinate(START.copy()), DS)
     assert np.max(np.abs(m1 - m4)) > PARITY_ATOL
 
 
@@ -94,11 +96,11 @@ def test_tracking_only_matches_tracking_with_envelope(backend, method):
     """Skipping the Jacobian when no envelope or dispersion is requested does not change the coordinates."""
     lat = make_lattice(backend)
     cood = backend.Coordinate(START.copy())
-    plain, no_evlp, no_disp = lat.transfer_array(cood, None, None, DS, True, method)
+    plain, no_evlp, no_disp = with_method(lat, method).transfer_array(cood, None, None, DS, True)
     assert no_evlp is None and no_disp is None
-    full, _, _ = lat.transfer_array(cood, backend.Envelope(), None, DS, True, method)
+    full, _, _ = with_method(lat, method).transfer_array(cood, backend.Envelope(), None, DS, True)
     assert plain.vector.shape == full.vector.shape
     assert np.max(np.abs(plain.vector - full.vector)) < PARITY_ATOL
     assert np.max(np.abs(plain.s - full.s)) < PARITY_ATOL
-    end_plain = lat.transfer(cood, None, None, DS, method)[0].vector
+    end_plain = with_method(lat, method).transfer(cood, None, None, DS)[0].vector
     assert np.max(np.abs(end_plain - plain.vector[:, -1])) < PARITY_ATOL

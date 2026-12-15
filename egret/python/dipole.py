@@ -182,9 +182,9 @@ class Dipole(DipoleABC, Element):
         Returns:
             Dipole: Copied dipole element.
         '''
-        return Dipole(self._name, self._length, self._angle, self._k1,
+        return self._with_integration_method(Dipole(self._name, self._length, self._angle, self._k1,
                       self._e1, self._e2, self._h1, self._h2,
-                      self._dx, self._dy, self._ds, self._tilt, self._info)
+                      self._dx, self._dy, self._ds, self._tilt, self._info))
 
     def _plane_strengths(self, delta: float) -> Tuple[PlaneStrength, PlaneStrength]:
         '''
@@ -211,14 +211,13 @@ class Dipole(DipoleABC, Element):
         strength_x, strength_y = self._plane_strengths(vec0[5])
         return linear_magnet_map(vec0, s, strength_x, strength_y)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the dipole element.
 
         Args:
             cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration. (not used in the dipole class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the dipole class).
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
@@ -226,7 +225,7 @@ class Dipole(DipoleABC, Element):
         vec0 = np.zeros(STATE_DIM) if cood0 is None else cood0.vector
         return self._map_vector(vec0, np.array([self._length]))[1][0]
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
+    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the dipole element.
@@ -235,7 +234,6 @@ class Dipole(DipoleABC, Element):
             cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}'). (not used in the dipole class).
 
         Returns:
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
@@ -245,22 +243,20 @@ class Dipole(DipoleABC, Element):
         s = self.s_array(ds, endpoint)
         return self._map_vector(vec0, s)[1], s
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the dipole.
 
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m] (not used in the dipole class).
-            method str: Integration method (not used in the dipole class).
 
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the dipole.
         '''
         return self._map_vector(vec0, np.array([self._length]))[0][:, 0]
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
-                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the dipole.
 
@@ -268,14 +264,13 @@ class Dipole(DipoleABC, Element):
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method (not used in the dipole class).
 
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N).
         '''
         return self._map_vector(vec0, self.s_array(ds, endpoint))[0]
 
-    def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1, method: str = 'symplectic4') \
+    def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1) \
         -> Tuple[float, float, float]:
         '''
         Calculate radiation integrals.
@@ -284,14 +279,13 @@ class Dipole(DipoleABC, Element):
             beta0 BetaFunc: Initial Twiss parameters.
             eta0 npt.NDArray[np.floating]: Initial dispersion [eta_x, eta_x', eta_y, eta_y'].
             ds float: Step size for numerical integration.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             Tuple[float, float, float, float, float, float]: Radiation integrals I2, I4, I5u, I5v, I4u, and I4v.
         '''
         kappa = 1./self.rho
         k = self._k1
-        _, evlp, disp = self.transfer_array(cood0, evlp0, disp0, ds, endpoint=True, method=method)
+        _, evlp, disp = self.transfer_array(cood0, evlp0, disp0, ds, endpoint=True)
         dispuv = np.matvec(evlp.T_matrix(), disp.vector[:4].T).T
         I2 = self._length * kappa**2
         I4 = scipy.integrate.simpson(disp.x * kappa * (kappa**2 + 2. * k), x=disp.s)
@@ -315,5 +309,5 @@ class Dipole(DipoleABC, Element):
             raise ValueError(f'Longitudinal position out of range. s={s}, length={self._length}')
         length = self._length - s
         angle = self._angle * length / self._length
-        return Dipole(self._name + f'_part_from_{s:.3f}', length, angle, self._k1, self._e1, self._e2, self._h1, self._h2,
-                      self._dx, self._dy, self._ds + s, self._tilt, self._info)
+        return self._with_integration_method(Dipole(self._name + f'_part_from_{s:.3f}', length, angle, self._k1, self._e1, self._e2, self._h1, self._h2,
+                      self._dx, self._dy, self._ds + s, self._tilt, self._info))

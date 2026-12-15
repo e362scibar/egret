@@ -34,7 +34,7 @@ import pytest
 import egret.cpp as cppegret
 import egret.python as pyegret
 
-from _ci_helpers import (ALIGNMENT_CASES, METHODS, SYMPLECTIC_J6, aligned_matrix, aligned_reference, assert_close,
+from _ci_helpers import (with_method, ALIGNMENT_CASES, METHODS, SYMPLECTIC_J6, aligned_matrix, aligned_reference, assert_close,
                          linear_magnet_reference, numerical_jacobian)
 
 LENGTH = 1.0
@@ -126,7 +126,7 @@ def test_sector_transfer_matrix_is_the_v030_map_at_the_reference_momentum_for_an
 
 @pytest.mark.parametrize("method", METHODS)
 def test_method_does_not_change_the_matrix(backend, method):
-    tmat = backend.Dipole("B", LENGTH, ANGLE).transfer_matrix(backend.Coordinate(ZERO_VECTOR.copy(), S0), DS, method)
+    tmat = with_method(backend.Dipole("B", LENGTH, ANGLE), method).transfer_matrix(backend.Coordinate(ZERO_VECTOR.copy(), S0), DS)
     assert_close(tmat[:4, :4], sector_matrix(LENGTH, ANGLE), err_msg=method)
 
 

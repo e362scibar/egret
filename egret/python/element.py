@@ -32,6 +32,9 @@ import numpy as np
 import numpy.typing as npt
 from typing import List, Tuple
 
+INTEGRATION_METHODS = ('midpoint', 'rk4', 'symplectic1', 'symplectic2', 'symplectic4')
+DEFAULT_INTEGRATION_METHOD = 'symplectic4'
+
 class Element(ElementABC, Object):
     '''
     Base class of an accelerator element.
@@ -63,6 +66,61 @@ class Element(ElementABC, Object):
         self._info = info
         self._indices = None
         self._elements = None
+        self._integration_method = DEFAULT_INTEGRATION_METHOD
+
+    @property
+    def integration_method(self) -> str:
+        '''
+        Integration method used by the tracking and transfer-matrix functions of this element.
+
+        For a composite element, the value last given to the setter.
+        '''
+        return self._integration_method
+
+    @integration_method.setter
+    def integration_method(self, method: str) -> None:
+        '''
+        Set the integration method of this element and, for a composite element, of all its descendants.
+
+        Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring.update() again.
+
+        Args:
+            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
+
+        Raises:
+            ValueError: If the method name is unknown.
+        '''
+        self.set_integration_method(method)
+
+    def set_integration_method(self, method: str) -> None:
+        '''
+        Set the integration method of this element and all its descendants.
+
+        Args:
+            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
+
+        Raises:
+            ValueError: If the method name is unknown.
+        '''
+        if method not in INTEGRATION_METHODS:
+            raise ValueError(f'Unknown integration method: {method}')
+        self._integration_method = method
+        if self._elements is not None:
+            for elem in self._elements:
+                elem.set_integration_method(method)
+
+    def _with_integration_method(self, elem: Element) -> Element:
+        '''
+        Give a newly built element the integration method of this element.
+
+        Args:
+            elem Element: Newly built element.
+
+        Returns:
+            Element: The same element.
+        '''
+        elem._integration_method = self._integration_method
+        return elem
 
     @property
     def length(self) -> float:
@@ -205,8 +263,8 @@ class Element(ElementABC, Object):
         Returns:
             Element: A copy of the element.
         '''
-        return Element(self._name, self._length, self._angle, self._dx, self._dy, self._ds,
-                       self._tilt, self._info)
+        return self._with_integration_method(Element(self._name, self._length, self._angle, self._dx, self._dy, self._ds,
+                       self._tilt, self._info))
 
     def set_indices(self, indices: Tuple[int, ...] | None = None) -> None:
         '''
@@ -249,7 +307,7 @@ class Element(ElementABC, Object):
         '''
         return self.s_array_from_length(self._length, ds, endpoint)
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix of the element.
         Start point is always the beginning of the element, and the end point is always the end of the element.
@@ -257,7 +315,6 @@ class Element(ElementABC, Object):
         Args:
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
@@ -272,13 +329,13 @@ class Element(ElementABC, Object):
         else:
             cood = None
         for elem in self._elements:
-            tmat_elem = elem.transfer_matrix(cood, ds, method)
+            tmat_elem = elem.transfer_matrix(cood, ds)
             tmat = np.dot(tmat_elem, tmat)
             if cood is not None:
-                cood, _, _ = elem.transfer(cood, None, None, ds, method)
+                cood, _, _ = elem.transfer(cood, None, None, ds)
         return tmat
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
+    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the element.
@@ -288,7 +345,6 @@ class Element(ElementABC, Object):
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
@@ -305,21 +361,21 @@ class Element(ElementABC, Object):
         s_arrays = []
         s0 = 0.0
         for i, elem in enumerate(self._elements):
-            tmat_elem, s_elem = elem.transfer_matrix_array(cood, ds, False, method)
+            tmat_elem, s_elem = elem.transfer_matrix_array(cood, ds, False)
             if tmat_elem.shape[0] != s_elem.shape[0]:
                 raise ValueError(f'transfer_matrix_array: shape mismatch name={elem.name}, len(tmat)={tmat_elem.shape[0]}, len(s)={s_elem.shape[0]}')
             tmat_arrays.append(np.matmul(tmat_elem, tmat))
             s_arrays.append(s_elem + s0)
             s0 += elem.length
-            tmat = elem.transfer_matrix(cood, ds, method) @ tmat
+            tmat = elem.transfer_matrix(cood, ds) @ tmat
             if cood is not None:
-                cood, _, _ = elem.transfer(cood, None, None, ds, method)
+                cood, _, _ = elem.transfer(cood, None, None, ds)
         if endpoint:
             tmat_arrays.append(tmat[np.newaxis, :, :])
             s_arrays.append(np.array([s0]))
         return np.concatenate(tmat_arrays, axis=0), np.hstack(s_arrays)
 
-    def dispersion(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def dispersion(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Additive dispersion vector of the element.
         Start point is always the beginning of the element, and the end point is always the end of the element.
@@ -327,7 +383,6 @@ class Element(ElementABC, Object):
         Args:
             cood0 Coordinate: Initial coordinate (optional).
             ds float: Maximum step size [m] for integration (optional).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Dispersion vector [eta_x, eta_px, eta_y, eta_py, eta_z, 0].
@@ -335,19 +390,19 @@ class Element(ElementABC, Object):
         '''
         cood = cood0 if cood0 is not None else Coordinate()
         if self._elements is None:
-            return self._additive_dispersion(self.transfer_matrix(cood, ds, method))
+            return self._additive_dispersion(self.transfer_matrix(cood, ds))
         cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
         cood.x -= self._dx
         cood.y -= self._dy
         disp = Dispersion()
         for elem in self._elements:
-            cood, _, disp = elem.transfer(cood, None, disp, ds, method)
+            cood, _, disp = elem.transfer(cood, None, disp, ds)
         cood.x += self._dx
         cood.y += self._dy
         _, _, disp = self.drift_transfer(-self._ds, cood, None, disp)
         return disp.vector
 
-    def dispersion_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
+    def dispersion_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Additive dispersion array along the element.
@@ -357,7 +412,6 @@ class Element(ElementABC, Object):
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Dispersion array of shape (6, N).
@@ -365,7 +419,7 @@ class Element(ElementABC, Object):
         '''
         cood = cood0 if cood0 is not None else Coordinate()
         if self._elements is None:
-            tmat, s = self.transfer_matrix_array(cood, ds, endpoint, method)
+            tmat, s = self.transfer_matrix_array(cood, ds, endpoint)
             return self._additive_dispersion_array(tmat), s
         disp = Dispersion()
         cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
@@ -375,21 +429,21 @@ class Element(ElementABC, Object):
         disparray = None
         coodarray = None
         for elem in self._elements:
-            disp_elem, s_elem = elem.dispersion_array(cood, ds, False, method)
-            tmat, _ = elem.transfer_matrix_array(cood, ds, False, method)
+            disp_elem, s_elem = elem.dispersion_array(cood, ds, False)
+            tmat, _ = elem.transfer_matrix_array(cood, ds, False)
             dispvec = disp_elem + np.matmul(tmat, disp.vector).T
             if disparray is None:
                 disparray = DispersionArray(dispvec, s_elem + s0)
             else:
                 disparray.append(DispersionArray(dispvec, s_elem + s0))
             if self._ds != 0.:
-                coodarray_elem, _, _ = elem.transfer_array(cood, None, None, ds, False, method)
+                coodarray_elem, _, _ = elem.transfer_array(cood, None, None, ds, False)
                 if coodarray is None:
                     coodarray = coodarray_elem
                 else:
                     coodarray.append(coodarray_elem)
             s0 += elem.length
-            cood, _, disp = elem.transfer(cood, None, disp, ds, method)
+            cood, _, disp = elem.transfer(cood, None, disp, ds)
         if endpoint:
             disparray.append(DispersionArray(disp.vector[:, np.newaxis], np.array([s0])))
             if self._ds != 0.:
@@ -558,7 +612,7 @@ class Element(ElementABC, Object):
             disp1 = DispersionArray(dispvec, disp0.s)
         return cood1, evlp1, disp1
 
-    def transfer(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1, method: str = 'symplectic4') \
+    def transfer(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1) \
         -> Tuple[Coordinate, Envelope, Dispersion]:
         '''
         Calculate the coordinate, envelope, and dispersion after the element.
@@ -569,7 +623,6 @@ class Element(ElementABC, Object):
             evlp0 Envelope: Initial beam envelope (optional).
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             Coordinate: Coordinate after the element.
@@ -581,16 +634,16 @@ class Element(ElementABC, Object):
         cood.y -= self._dy
         if self._elements is not None:
             for elem in self._elements:
-                cood, evlp, disp = elem.transfer(cood, evlp, disp, ds, method)
+                cood, evlp, disp = elem.transfer(cood, evlp, disp, ds)
             cood1, evlp1, disp1 = cood, evlp, disp
         else:
-            cood1, evlp1, disp1 = self._propagate_leaf(cood, evlp, disp, ds, method)
+            cood1, evlp1, disp1 = self._propagate_leaf(cood, evlp, disp, ds)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
         return cood1, evlp1, disp1
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of an element without sub-elements, in the element frame (no alignment offsets).
         Subclasses implement it; the transfer matrix at vec0 is the Jacobian of this map.
@@ -598,15 +651,13 @@ class Element(ElementABC, Object):
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m] for integration.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the element.
         '''
         raise NotImplementedError('map_vector method not implemented in the base class.')
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
-                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along an element without sub-elements, in the element frame (no alignment offsets).
 
@@ -614,24 +665,23 @@ class Element(ElementABC, Object):
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N) on the grid of s_array(ds, endpoint).
         '''
         raise NotImplementedError('map_vector_array method not implemented in the base class.')
 
-    def _propagate_leaf(self, cood: Coordinate, evlp: Envelope | None, disp: Dispersion | None, ds: float, method: str) \
+    def _propagate_leaf(self, cood: Coordinate, evlp: Envelope | None, disp: Dispersion | None, ds: float) \
         -> Tuple[Coordinate, Envelope, Dispersion]:
         '''
         Propagate coordinate, envelope, and dispersion through an element without sub-elements (no alignment offsets).
         '''
-        cood1 = Coordinate(self.map_vector(cood.vector, ds, method), cood.s + self._length)
+        cood1 = Coordinate(self.map_vector(cood.vector, ds), cood.s + self._length)
         evlp1 = evlp
         disp1 = disp
         # The Jacobian is only needed for the envelope and the dispersion; skip it for pure tracking
         if evlp1 is not None or disp1 is not None:
-            tmat = self.transfer_matrix(cood, ds, method)
+            tmat = self.transfer_matrix(cood, ds)
             if evlp1 is not None:
                 evlp1.transfer(tmat[:4, :4], self._length)
             if disp1 is not None:
@@ -639,7 +689,7 @@ class Element(ElementABC, Object):
         return cood1, evlp1, disp1
 
     def _propagate_leaf_array(self, cood: Coordinate, evlp: Envelope | None, disp: Dispersion | None,
-                              ds: float, endpoint: bool, method: str) \
+                              ds: float, endpoint: bool) \
         -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
         '''
         Propagate arrays through an element without sub-elements (no alignment offsets).
@@ -647,9 +697,9 @@ class Element(ElementABC, Object):
         # The Jacobian array is only needed for the envelope and the dispersion; skip it for pure tracking
         if evlp is None and disp is None:
             s = self.s_array(ds, endpoint)
-            return CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint, method), s + cood.s), None, None
-        tmat, s = self.transfer_matrix_array(cood, ds, endpoint, method)
-        cood1 = CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint, method), s + cood.s)
+            return CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint), s + cood.s), None, None
+        tmat, s = self.transfer_matrix_array(cood, ds, endpoint)
+        cood1 = CoordinateArray(self.map_vector_array(cood.vector, ds, endpoint), s + cood.s)
         evlp1 = EnvelopeArray.transport(evlp, tmat[:, :4, :4], s) if evlp is not None else None
         disp1 = None
         if disp is not None:
@@ -657,7 +707,7 @@ class Element(ElementABC, Object):
         return cood1, evlp1, disp1
 
     def transfer_array(self, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                       ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
+                       ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
         '''
         Calculate the coordinate array along the element.
@@ -669,7 +719,6 @@ class Element(ElementABC, Object):
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             CoordinateArray: Coordinate array along the element.
@@ -682,7 +731,7 @@ class Element(ElementABC, Object):
         if self._elements is not None:
             cood1, evlp1, disp1 = None, None, None
             for elem in self._elements:
-                coodarray, evlparray, disparray = elem.transfer_array(cood, evlp, disp, ds, False, method)
+                coodarray, evlparray, disparray = elem.transfer_array(cood, evlp, disp, ds, False)
                 if cood1 is None:
                     cood1 = coodarray
                 else:
@@ -703,7 +752,7 @@ class Element(ElementABC, Object):
                         disp1.append(disparray)
                         if disp1.vector.shape[1] != disp1.s.shape[0]:
                             raise ValueError(f'transfer_array: shape mismatch name={elem.name}, len(disp)={disp1.vector.shape[1]}, len(s)={disp1.s.shape[0]}')
-                cood, evlp, disp = elem.transfer(cood, evlp, disp, ds, method)
+                cood, evlp, disp = elem.transfer(cood, evlp, disp, ds)
             if endpoint:
                 cood1.append(CoordinateArray(cood.vector[:, np.newaxis], np.array([cood.s])))
                 if evlp is not None:
@@ -712,13 +761,13 @@ class Element(ElementABC, Object):
                 if disp is not None:
                     disp1.append(DispersionArray(disp.vector[:, np.newaxis], np.array([disp.s])))
         else:
-            cood1, evlp1, disp1 = self._propagate_leaf_array(cood, evlp, disp, ds, endpoint, method)
+            cood1, evlp1, disp1 = self._propagate_leaf_array(cood, evlp, disp, ds, endpoint)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
         return cood1, evlp1, disp1
 
-    def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1, method: str = 'symplectic4') \
+    def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1) \
         -> Tuple[float, float, float]:
         '''
         Calculate radiation integrals.
@@ -728,7 +777,6 @@ class Element(ElementABC, Object):
             evlp0 Envelope: Initial envelope.
             disp0 Dispersion: Initial dispersion.
             ds float: Maximum step size [m].
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             Tuple[float, float, float, float, float, float]: Radiation integrals I2, I4, I5u, I5v, I4u, and I4v.
@@ -742,14 +790,14 @@ class Element(ElementABC, Object):
         for elem in self._elements:
             if elem.length == 0.:
                 continue
-            i2, i4, i5u, i5v, i4u, i4v = elem.radiation_integrals(cood, evlp, disp, ds, method)
+            i2, i4, i5u, i5v, i4u, i4v = elem.radiation_integrals(cood, evlp, disp, ds)
             I2 += i2
             I4 += i4
             I5u += i5u
             I5v += i5v
             I4u += i4u
             I4v += i4v
-            cood, evlp, disp = elem.transfer(cood, evlp, disp, ds, method)
+            cood, evlp, disp = elem.transfer(cood, evlp, disp, ds)
         return I2, I4, I5u, I5v, I4u, I4v
 
     def get_element_from_s(self, s: float) -> Tuple[Element, float]:
@@ -794,7 +842,7 @@ class Element(ElementABC, Object):
         elem._length -= s
         return elem
 
-    def transfer_matrix_from_s(self, s: float, cood0: Coordinate = Coordinate(), ds: float = 0.1, method: str = 'symplectic4') \
+    def transfer_matrix_from_s(self, s: float, cood0: Coordinate = Coordinate(), ds: float = 0.1) \
         -> npt.NDArray[np.floating]:
         '''
         Transfer matrices from the given longitudinal position to the end of the element.
@@ -803,7 +851,6 @@ class Element(ElementABC, Object):
             s float: Longitudinal position [m].
             cood0 Coordinate: Initial coordinate (not used in the base class).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}') (not used in the base class).
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix from s to the end of the element.
@@ -817,19 +864,19 @@ class Element(ElementABC, Object):
             s0 = 0.
             for elem in self._elements:
                 if s >= s0 and s < s0 + elem._length:
-                    tmat = elem.transfer_matrix_from_s(s - s0, cood, ds, method)
-                    cood, _, _ = elem.transfer_from_s(s - s0, cood, None, None, ds, method)
+                    tmat = elem.transfer_matrix_from_s(s - s0, cood, ds)
+                    cood, _, _ = elem.transfer_from_s(s - s0, cood, None, None, ds)
                 elif s < s0:
-                    tmat_elem = elem.transfer_matrix(cood, ds, method)
+                    tmat_elem = elem.transfer_matrix(cood, ds)
                     tmat = np.dot(tmat_elem, tmat)
-                    cood, _, _ = elem.transfer(cood, ds=ds, method=method)
+                    cood, _, _ = elem.transfer(cood, ds=ds)
                 s0 += elem._length
             return tmat
         else:
             elem = self.partial_element_from_s(s)
-            return elem.transfer_matrix(cood, ds, method)
+            return elem.transfer_matrix(cood, ds)
 
-    def transfer_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1, method: str = 'symplectic4') \
+    def transfer_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1) \
         -> Tuple[Coordinate, Envelope, Dispersion]:
         '''
         Calculate the coordinate, envelope, and dispersion from the specified start point to the end of the element.
@@ -840,7 +887,6 @@ class Element(ElementABC, Object):
             evlp0 Envelope: Initial beam envelope (optional).
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m] for integration (not used in the base class).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             Coordinate: Coordinate after the element.
@@ -856,21 +902,21 @@ class Element(ElementABC, Object):
             s0 = 0.
             for elem in self._elements:
                 if s >= s0 and s < s0 + elem._length:
-                    cood, evlp, disp = elem.transfer_from_s(s - s0, cood, evlp, disp, ds, method)
+                    cood, evlp, disp = elem.transfer_from_s(s - s0, cood, evlp, disp, ds)
                 elif s < s0:
-                    cood, evlp, disp = elem.transfer(cood, evlp, disp, ds, method)
+                    cood, evlp, disp = elem.transfer(cood, evlp, disp, ds)
                 s0 += elem._length
             cood1, evlp1, disp1 = cood, evlp, disp
         else:
             elem = self.partial_element_from_s(s)
-            cood1, evlp1, disp1 = elem._propagate_leaf(cood, evlp, disp, ds, method)
+            cood1, evlp1, disp1 = elem._propagate_leaf(cood, evlp, disp, ds)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
         return cood1, evlp1, disp1
 
     def transfer_array_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
-                              ds: float = 0.1, endpoint: bool = True, method: str = 'symplectic4') \
+                              ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
         '''
         Calculate the coordinate array, envelope array, and dispersion array along the element from the specified start point to the end of the element.
@@ -882,7 +928,6 @@ class Element(ElementABC, Object):
             disp0 Dispersion: Initial dispersion (optional).
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             CoordinateArray: Coordinate array along the element.
@@ -898,11 +943,11 @@ class Element(ElementABC, Object):
             s0 = 0.
             for elem in self._elements:
                 if s >= s0 and s < s0 + elem._length:
-                    cood1, evlp1, disp1 = elem.transfer_array_from_s(s - s0, cood, evlp, disp, ds, False, method)
-                    cood, evlp, disp = elem.transfer_from_s(s - s0, cood, evlp, disp, ds, method)
+                    cood1, evlp1, disp1 = elem.transfer_array_from_s(s - s0, cood, evlp, disp, ds, False)
+                    cood, evlp, disp = elem.transfer_from_s(s - s0, cood, evlp, disp, ds)
                 elif s < s0:
-                    coodarray, evlparray, disparray = elem.transfer_array(cood, evlp, disp, ds, False, method)
-                    cood, evlp, disp = elem.transfer(cood, evlp, disp, ds, method)
+                    coodarray, evlparray, disparray = elem.transfer_array(cood, evlp, disp, ds, False)
+                    cood, evlp, disp = elem.transfer(cood, evlp, disp, ds)
                     cood1.append(coodarray)
                     if evlparray is not None:
                         evlp1.append(evlparray)
@@ -925,7 +970,7 @@ class Element(ElementABC, Object):
                     disp1.append(DispersionArray(disp.vector[:, np.newaxis], np.array([disp.s])))
         else:
             elem = self.partial_element_from_s(s)
-            cood1, evlp1, disp1 = elem._propagate_leaf_array(cood, evlp, disp, ds, endpoint, method)
+            cood1, evlp1, disp1 = elem._propagate_leaf_array(cood, evlp, disp, ds, endpoint)
         cood1.x += self._dx
         cood1.y += self._dy
         cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)

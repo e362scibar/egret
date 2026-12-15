@@ -190,12 +190,10 @@ public:
     }
 
     // Update the ring parameters (tunes, etc.)
-    bool update(double delta = 0.0, double ds = 0.1,
-                IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) noexcept(false);
+    bool update(double delta = 0.0, double ds = 0.1) noexcept(false);
 
     // find initial coordinates of closed orbit
-    Coordinate find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess, double ds = 0.1,
-                                                       IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    Coordinate find_initial_coordinate_of_closed_orbit(const Coordinate &cood_guess, double ds = 0.1) const
         noexcept(false);
 
     // Polymorphic clone

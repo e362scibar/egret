@@ -182,34 +182,31 @@ class Ring(RingABC, Element):
         '''
         return self.instance.I5v
 
-    def update(self, delta: float = 0., ds: float = 0.1, method= 'symplectic4') -> bool:
+    def update(self, delta: float = 0., ds: float = 0.1) -> bool:
         '''
         Update transfer matrix, dispersion, and emittance.
 
         Args:
             delta float: Relative momentum deviation (default: 0.).
             ds float: Longitudinal step size (default: 0.1).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             bool: True if the update is successful, False otherwise.
         '''
-        return self.instance.update(delta, ds, Element.INTEGRATION_METHODS[method])
+        return self.instance.update(delta, ds)
 
-    def find_initial_coordinate_of_closed_orbit(self, guess: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> None:
+    def find_initial_coordinate_of_closed_orbit(self, guess: Coordinate = None, ds: float = 0.1) -> None:
         '''
         Find initial coordinate of the closed orbit using Newton-Raphson method.
 
         Args:
             guess Coordinate: Initial guess of the closed orbit.
             ds float: Longitudinal step size (default: 0.1).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
         '''
-        imethod = Element.INTEGRATION_METHODS[method]
         if guess is None:
-            self.instance.find_initial_coordinate_of_closed_orbit(ds=ds, method=imethod)
+            self.instance.find_initial_coordinate_of_closed_orbit(ds=ds)
         else:
-            self.instance.find_initial_coordinate_of_closed_orbit(guess.instance, ds=ds, method=imethod)
+            self.instance.find_initial_coordinate_of_closed_orbit(guess.instance, ds=ds)
 
     @classmethod
     def read_json(cls, path: str) -> Ring:
@@ -285,5 +282,5 @@ class Ring(RingABC, Element):
             Ring: A copy of the ring.
         '''
         elements = [elem.copy() for elem in self.elements]
-        return Ring(self.instance.name, elements,
-                    self.instance.energy, self.instance.info)
+        return self._with_integration_method(Ring(self.instance.name, elements,
+                    self.instance.energy, self.instance.info))

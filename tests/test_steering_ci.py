@@ -32,7 +32,7 @@ import pytest
 import egret.cpp as cppegret
 import egret.python as pyegret
 
-from _ci_helpers import (METHODS, SYMPLECTIC_J6, assert_close, drift_matrix, numerical_jacobian)
+from _ci_helpers import (with_method, METHODS, SYMPLECTIC_J6, assert_close, drift_matrix, numerical_jacobian)
 
 LENGTH = 1.0
 KICK_X = 1.0e-4
@@ -92,7 +92,7 @@ def test_set_steering_updates_only_given_components(backend):
 @pytest.mark.parametrize("method", METHODS)
 def test_transfer_matrix_is_the_drift_matrix(backend, method):
     """The strict second-order map is linear plus a constant kick, so its Jacobian is the drift matrix."""
-    tmat = backend.Steering("S", LENGTH, KICK_X, KICK_Y).transfer_matrix(backend.Coordinate(COORD.copy(), S0), 0.1, method)
+    tmat = with_method(backend.Steering("S", LENGTH, KICK_X, KICK_Y), method).transfer_matrix(backend.Coordinate(COORD.copy(), S0), 0.1)
     assert_close(tmat, drift_matrix(LENGTH))
 
 

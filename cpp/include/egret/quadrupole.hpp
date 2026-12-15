@@ -200,11 +200,9 @@ public:
      * @brief Transfer matrix (Jacobian of the map at cood0) of the quadrupole.
      * @param cood0 Initial coordinate in the element frame (zero coordinate if omitted)
      * @param ds Maximum step size (not used)
-     * @param method Integration method (not used)
      * @return egret::Matrix6d 6x6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1,
-                                    IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1) const
         noexcept(false) override;
 
     /**
@@ -212,34 +210,28 @@ public:
      * @param cood0 Initial coordinate in the element frame (zero coordinate if omitted)
      * @param ds Maximum step size (m)
      * @param endpoint If true, include the endpoint
-     * @param method Integration method (not used)
      * @return Matrices and the positions s (m)
      */
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1, bool endpoint = false,
-                          IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override;
+    transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1, bool endpoint = false) const
+        noexcept(false) override;
 
     /**
      * @brief Canonical map of the quadrupole.
      * @param vec0 Initial canonical vector
      * @param ds Maximum step size (not used)
-     * @param method Integration method (not used)
      * @return egret::Vector6d Canonical vector at the end of the quadrupole
      */
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
-                               IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
-        noexcept(false) override;
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
     /**
      * @brief Canonical map array along the quadrupole.
      * @param vec0 Initial canonical vector
      * @param ds Maximum step size (m)
      * @param endpoint If true, include the endpoint
-     * @param method Integration method (not used)
      * @return egret::Matrix6Xd Canonical vectors, shape (6, N)
      */
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true,
-                                      IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true) const
         noexcept(false) override;
 
     // Polymorphic clone
@@ -253,18 +245,17 @@ public:
      * @param evlp0 Initial envelope
      * @param disp0 Initial dispersion
      * @param ds Step size for integration
-     * @param method Integration method (not used here)
      * @return std::tuple<double, double, double, double, double, double>
      *         Radiation integrals (I1, I2, I3, I4, I5, I6)
      */
-    std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
-                        IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override {
-        (void)cood0;  // unused parameter
-        (void)evlp0;  // unused parameter
-        (void)disp0;  // unused parameter
-        (void)ds;     // unused parameter
-        (void)method; // unused parameter
+    std::tuple<double, double, double, double, double, double> radiation_integrals(const Coordinate &cood0,
+                                                                                   const Envelope &evlp0,
+                                                                                   const Dispersion &disp0,
+                                                                                   double ds = 0.1) const override {
+        (void)cood0; // unused parameter
+        (void)evlp0; // unused parameter
+        (void)disp0; // unused parameter
+        (void)ds;    // unused parameter
         return std::make_tuple(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }
 };

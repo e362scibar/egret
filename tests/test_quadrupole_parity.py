@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.5
+#       jupytext_version: 1.19.3
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -65,6 +65,12 @@ import numpy as np
 
 import egret.python as pyegret
 import egret.cpp as cppegret
+
+
+def with_method(elem, method):
+    """Set the integration method of an element and return it, for use in a call chain."""
+    elem.set_integration_method(method)
+    return elem
 
 try:
     from IPython.display import display
@@ -204,7 +210,7 @@ for k1 in (K1, -K1, 0.0):
 
 for module in (pyegret, cppegret):
     for method in METHODS:
-        assert_close(make_quad(module).transfer_matrix(make_coordinate(module), 0.1, method),
+        assert_close(with_method(make_quad(module), method).transfer_matrix(make_coordinate(module), 0.1),
                      quad_matrix(LENGTH, K1), err_msg=f"{module.__name__} method={method}")
 print("Case 2 passed: transfer matrix parity, analytic form, and integration method independence")
 

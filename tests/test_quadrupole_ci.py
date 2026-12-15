@@ -33,7 +33,7 @@ import pytest
 import egret.cpp as cppegret
 import egret.python as pyegret
 
-from _ci_helpers import (ALIGNMENT_CASES, METHODS, SYMPLECTIC_J6, aligned_matrix, aligned_reference, assert_close,
+from _ci_helpers import (with_method, ALIGNMENT_CASES, METHODS, SYMPLECTIC_J6, aligned_matrix, aligned_reference, assert_close,
                          drift_matrix, linear_magnet_reference, numerical_jacobian, rotation_2d)
 
 LENGTH = 0.5
@@ -94,7 +94,7 @@ def test_constructor_attributes_copy_and_setter(backend):
 @pytest.mark.parametrize("delta", DELTAS)
 @pytest.mark.parametrize("method", METHODS)
 def test_transverse_block_is_the_analytic_map_without_chromaticity(backend, k1, delta, method):
-    tmat = backend.Quadrupole("Q", LENGTH, k1).transfer_matrix(backend.Coordinate(ZERO_VECTOR.copy() + [0, 0, 0, 0, 0, delta], 0.0), DS, method)
+    tmat = with_method(backend.Quadrupole("Q", LENGTH, k1), method).transfer_matrix(backend.Coordinate(ZERO_VECTOR.copy() + [0, 0, 0, 0, 0, delta], 0.0), DS)
     assert_close(tmat[0:2, 0:2], canonical_plane(LENGTH, k1), atol=1.0e-12, err_msg=f"x k1={k1} {method}")
     assert_close(tmat[2:4, 2:4], canonical_plane(LENGTH, -k1), atol=1.0e-12, err_msg=f"y k1={k1} {method}")
     assert_close(tmat[0:2, 2:4], 0.0)

@@ -72,14 +72,11 @@ public:
      * @brief Get the transfer matrix (Jacobian) for this drift element.
      * @param cood0 Initial coordinate (zero if omitted)
      * @param ds Step size (not used here)
-     * @param method Integration method (not used here)
      * @return 6 x 6 transfer matrix
      */
-    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
-                                    const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    egret::Matrix6d transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
         noexcept(false) override {
-        (void)ds;     // unused parameter
-        (void)method; // unused parameter
+        (void)ds; // unused parameter
         return transfer_matrix(length_, cood0 ? cood0->vector() : egret::Vector6d::Zero().eval());
     }
 
@@ -88,13 +85,11 @@ public:
      * @param cood0 Initial coordinate (zero if omitted)
      * @param ds Step size
      * @param endpoint Include endpoint
-     * @param method Integration method (not used here)
      * @return Array of 6 x 6 transfer matrices and the s array
      */
-    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd> transfer_matrix_array(
-        const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1, const bool endpoint = false,
-        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const noexcept(false) override {
-        (void)method; // unused parameter
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+    transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, const double ds = 0.1,
+                          const bool endpoint = false) const noexcept(false) override {
         return transfer_matrix_array(length_, ds, endpoint, cood0 ? cood0->vector() : egret::Vector6d::Zero().eval());
     }
 
@@ -102,23 +97,18 @@ public:
      * @brief Canonical map of the drift.
      * @param vec0 Initial canonical vector
      * @param ds Step size (not used here)
-     * @param method Integration method (not used here)
      * @return Canonical vector at the end of the drift
      */
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1,
-                               IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
-        noexcept(false) override;
+    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
     /**
      * @brief Canonical map array along the drift.
      * @param vec0 Initial canonical vector
      * @param ds Maximum step size
      * @param endpoint Include endpoint
-     * @param method Integration method (not used here)
      * @return 6 x N canonical vectors
      */
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false,
-                                      IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const
+    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = false) const
         noexcept(false) override;
 
     /**
@@ -138,14 +128,14 @@ public:
      * @return std::tuple<double, double, double, double, double, double>
      *         Radiation integrals (I1, I2, I3, I4, I5, I6)
      */
-    std::tuple<double, double, double, double, double, double>
-    radiation_integrals(const Coordinate &cood0, const Envelope &evlp0, const Dispersion &disp0, double ds = 0.1,
-                        const IntegrationMethod method = IntegrationMethod::SYMPLECTIC4) const override {
-        (void)cood0;  // unused parameter
-        (void)evlp0;  // unused parameter
-        (void)disp0;  // unused parameter
-        (void)ds;     // unused parameter
-        (void)method; // unused parameter
+    std::tuple<double, double, double, double, double, double> radiation_integrals(const Coordinate &cood0,
+                                                                                   const Envelope &evlp0,
+                                                                                   const Dispersion &disp0,
+                                                                                   double ds = 0.1) const override {
+        (void)cood0; // unused parameter
+        (void)evlp0; // unused parameter
+        (void)disp0; // unused parameter
+        (void)ds;    // unused parameter
         return std::make_tuple(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     }
 };

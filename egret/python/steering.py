@@ -115,8 +115,8 @@ class Steering(SteeringABC, Element):
         Returns:
             Steering: Copied steering magnet.
         '''
-        return Steering(self._name, self.length, self._kick_x, self._kick_y,
-                        self._dx, self._dy, self._ds, self._tilt, self._info)
+        return self._with_integration_method(Steering(self._name, self.length, self._kick_x, self._kick_y,
+                        self._dx, self._dy, self._ds, self._tilt, self._info))
 
     def _tilted_kick(self) -> Tuple[float, float]:
         '''
@@ -168,14 +168,13 @@ class Steering(SteeringABC, Element):
         jac[:, 2, 3] = s
         return jac
 
-    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the steering magnet.
 
         Args:
             cood0 Coordinate: Initial coordinate. Zero coordinate if omitted.
             ds float: Maximum step size [m] for integration. (not used in the steering magnet).
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the steering magnet).
 
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
@@ -183,7 +182,7 @@ class Steering(SteeringABC, Element):
         vec0 = np.zeros(6) if cood0 is None else cood0.vector
         return self._jacobian_array(vec0, np.array([self._length]))[0]
 
-    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False, method: str = 'symplectic4') \
+    def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the steering magnet.
@@ -192,7 +191,6 @@ class Steering(SteeringABC, Element):
             cood0 Coordinate: Initial coordinate. Zero coordinate if omitted.
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method. ('midpoint', 'rk4', 'symplectic{1,2,4}') (Not used in the steering magnet).
 
         Returns:
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
@@ -202,22 +200,20 @@ class Steering(SteeringABC, Element):
         s = self.s_array(ds, endpoint)
         return self._jacobian_array(vec0, s), s
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the steering magnet (uniform transverse kick over its length).
 
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m] (not used in the steering magnet).
-            method str: Integration method (not used in the steering magnet).
 
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the magnet.
         '''
         return self._map_array(vec0, np.array([self._length]))[:, 0]
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True,
-                         method: str = 'symplectic4') -> npt.NDArray[np.floating]:
+    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the steering magnet.
 
@@ -225,7 +221,6 @@ class Steering(SteeringABC, Element):
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
             ds float: Maximum step size [m].
             endpoint bool: If True, include the endpoint.
-            method str: Integration method (not used in the steering magnet).
 
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N).

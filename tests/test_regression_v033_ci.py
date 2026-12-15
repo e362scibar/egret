@@ -32,6 +32,8 @@ import pytest
 import egret.cpp as cppegret
 import egret.python as pyegret
 
+from _ci_helpers import with_method
+
 from _ci_helpers import assert_close
 
 STEP = 0.05
@@ -125,7 +127,7 @@ def backend(request):
 def test_transverse_vector_and_matrix_match_v033(backend, name):
     expected_vector, expected_matrix = REGRESSION_CASES[name]
     elem = BUILDERS[name](backend)
-    cood, _, _ = elem.transfer(backend.Coordinate(INPUT_VECTOR.copy()), None, None, STEP, "symplectic4")
-    tmat = elem.transfer_matrix(backend.Coordinate(INPUT_VECTOR.copy()), STEP, "symplectic4")
+    cood, _, _ = with_method(elem, "symplectic4").transfer(backend.Coordinate(INPUT_VECTOR.copy()), None, None, STEP)
+    tmat = with_method(elem, "symplectic4").transfer_matrix(backend.Coordinate(INPUT_VECTOR.copy()), STEP)
     assert_close(cood.vector[TRANSVERSE], expected_vector, atol=1.0e-12, err_msg=f"{name} vector")
     assert_close(tmat[TRANSVERSE, TRANSVERSE], np.array(expected_matrix), atol=1.0e-12, err_msg=f"{name} matrix")

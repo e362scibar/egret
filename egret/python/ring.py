@@ -179,16 +179,15 @@ class Ring(RingABC, Element):
         Returns:
             Ring: Copy of the ring.
         '''
-        return Ring(self._name, self._elements, self._energy, self._info)
+        return self._with_integration_method(Ring(self._name, self._elements, self._energy, self._info))
 
-    def update(self, delta: float = 0., ds: float = 0.1, method: str = 'symplectic4') -> bool:
+    def update(self, delta: float = 0., ds: float = 0.1) -> bool:
         '''
         Update transfer matrix, dispersion, and emittance.
 
         Args:
             delta float: Relative momentum deviation (default: 0.).
             ds float: Maximum longitudinal step size [m] for integration (default: 0.1).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
             bool: True if the update is successful, False otherwise.
@@ -198,14 +197,14 @@ class Ring(RingABC, Element):
         try:
             # Warm start from the previous closed orbit; falls back to the simplex search if Newton does not converge
             cood_guess = coordinate_at_delta(delta, self._cood0.vector[:TRANSVERSE_DIM])
-            self._cood0 = self.find_initial_coordinate_of_closed_orbit(guess=cood_guess, ds=ds, method=method, tol=self.tol_cod)
+            self._cood0 = self.find_initial_coordinate_of_closed_orbit(guess=cood_guess, ds=ds, tol=self.tol_cod)
             converged = True
         except RuntimeError as e:
             logger.warning(f'closed orbit search failed, using zero coordinate: error={e}')
             self._cood0 = coordinate_at_delta(delta)
-        M = self.transfer_matrix(self._cood0, ds, method)
+        M = self.transfer_matrix(self._cood0, ds)
         # initial dispersion
-        disp = self.dispersion(self._cood0, ds, method)
+        disp = self.dispersion(self._cood0, ds)
         # closed-orbit dispersion of the transverse plane; eta_z is not periodic and is set to zero
         disp0 = np.zeros(STATE_DIM)
         disp0[:TRANSVERSE_DIM] = np.linalg.solve(np.eye(TRANSVERSE_DIM) - M[:TRANSVERSE_DIM, :TRANSVERSE_DIM], disp[:TRANSVERSE_DIM])
@@ -245,7 +244,7 @@ class Ring(RingABC, Element):
             self._tune_x += 1.
         if self._tune_y < 0.:
             self._tune_y += 1.
-        self.I2, self.I4, self.I5u, self.I5v, self.I4u, self.I4v = self.radiation_integrals(self._cood0, self._evlp0, self._disp0, ds, method)
+        self.I2, self.I4, self.I5u, self.I5v, self.I4u, self.I4v = self.radiation_integrals(self._cood0, self._evlp0, self._disp0, ds)
         self._emittance_x = self.C_q * (self._energy / self.m_e_eV)**2 * (self.I5u / (self.I2 - self.I4u))
         self._emittance_y = self.C_q * (self._energy / self.m_e_eV)**2 * (self.I5v / (self.I2 - self.I4v))
         self._Jx = 1. - self.I4u / self.I2
@@ -253,8 +252,7 @@ class Ring(RingABC, Element):
         self._Jz = 2. + self.I4 / self.I2
         return converged
 
-    def find_initial_coordinate_of_closed_orbit(self, guess: Coordinate = Coordinate(), ds: float = 0.1,
-        method: str = 'symplectic4', tol: float = None, maxiter: int = 500) -> Coordinate:
+    def find_initial_coordinate_of_closed_orbit(self, guess: Coordinate = Coordinate(), ds: float = 0.1, tol: float = None, maxiter: int = 500) -> Coordinate:
         '''
         Find initial coordinate of the closed orbit using Nelder-Mead method.
         The search is over the transverse vector [x, px, y, py] at the fixed delta of the guess; z is set to zero.
@@ -262,7 +260,6 @@ class Ring(RingABC, Element):
         Args:
             guess Coordinate: Initial guess of the coordinate.
             ds float: Maximum longitudinal step size [m] for integration (default: 0.1).
-            method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
             tol float: Tolerance for convergence (default: Ring.tol_cod).
             maxiter int: Maximum number of iterations.
 
@@ -270,13 +267,13 @@ class Ring(RingABC, Element):
             Coordinate: Initial coordinate of the closed orbit.
         '''
         delta = guess.delta
-        x_newton = self._refine_closed_orbit_newton(delta, guess.vector[:TRANSVERSE_DIM].copy(), ds, method)
-        if self._closed_orbit_residual(delta, x_newton, ds, method) < (tol if tol is not None else self.tol_cod):
+        x_newton = self._refine_closed_orbit_newton(delta, guess.vector[:TRANSVERSE_DIM].copy(), ds)
+        if self._closed_orbit_residual(delta, x_newton, ds) < (tol if tol is not None else self.tol_cod):
             return coordinate_at_delta(delta, x_newton)
         cood = guess.copy()
 
         def eval_func(x: npt.NDArray[np.floating]) -> float:
-            end = self.transfer(coordinate_at_delta(delta, x), ds=ds, method=method)[0].vector
+            end = self.transfer(coordinate_at_delta(delta, x), ds=ds)[0].vector
             return np.linalg.norm(end[:TRANSVERSE_DIM] - x)
 
         result = scipy.optimize.minimize(eval_func, cood.vector[:TRANSVERSE_DIM], method='Nelder-Mead', tol=tol, options={'maxiter': maxiter})
@@ -284,18 +281,18 @@ class Ring(RingABC, Element):
             raise RuntimeError('Failed to find closed orbit: ' + result.message)
         if result.nit == maxiter:
             raise RuntimeError('Failed to find closed orbit: Maximum number of iterations reached.')
-        return coordinate_at_delta(delta, self._refine_closed_orbit_newton(delta, result.x, ds, method))
+        return coordinate_at_delta(delta, self._refine_closed_orbit_newton(delta, result.x, ds))
 
-    def _closed_orbit_residual_vector(self, delta: float, x: npt.NDArray[np.floating], ds: float, method: str) -> npt.NDArray[np.floating]:
+    def _closed_orbit_residual_vector(self, delta: float, x: npt.NDArray[np.floating], ds: float) -> npt.NDArray[np.floating]:
         '''One-turn residual T(x) - x of the transverse closed-orbit condition.'''
-        return self.transfer(coordinate_at_delta(delta, x), ds=ds, method=method)[0].vector[:TRANSVERSE_DIM] - x
+        return self.transfer(coordinate_at_delta(delta, x), ds=ds)[0].vector[:TRANSVERSE_DIM] - x
 
-    def _closed_orbit_residual(self, delta: float, x: npt.NDArray[np.floating], ds: float, method: str) -> float:
+    def _closed_orbit_residual(self, delta: float, x: npt.NDArray[np.floating], ds: float) -> float:
         '''Norm of the one-turn residual of the closed-orbit condition.'''
-        residual = np.linalg.norm(self._closed_orbit_residual_vector(delta, x, ds, method))
+        residual = np.linalg.norm(self._closed_orbit_residual_vector(delta, x, ds))
         return float(residual) if np.isfinite(residual) else float('inf')
 
-    def _refine_closed_orbit_newton(self, delta: float, x: npt.NDArray[np.floating], ds: float, method: str) -> npt.NDArray[np.floating]:
+    def _refine_closed_orbit_newton(self, delta: float, x: npt.NDArray[np.floating], ds: float) -> npt.NDArray[np.floating]:
         '''
         Refine a closed-orbit estimate with Newton iterations on the transverse one-turn map.
 
@@ -307,19 +304,18 @@ class Ring(RingABC, Element):
             delta float: Relative momentum deviation.
             x ndarray: Closed-orbit estimate [x, px, y, py].
             ds float: Maximum longitudinal step size [m] for integration.
-            method str: Integration method.
 
         Returns:
             ndarray: Refined transverse vector.
         '''
 
-        r = self._closed_orbit_residual_vector(delta, x, ds, method)
+        r = self._closed_orbit_residual_vector(delta, x, ds)
         for _ in range(MAX_NEWTON_ITER_COD):
             if np.linalg.norm(r) <= NEWTON_RESIDUAL_TOL_COD:
                 break
-            m = self.transfer_matrix(coordinate_at_delta(delta, x), ds, method)[:TRANSVERSE_DIM, :TRANSVERSE_DIM]
+            m = self.transfer_matrix(coordinate_at_delta(delta, x), ds)[:TRANSVERSE_DIM, :TRANSVERSE_DIM]
             x_new = x - np.linalg.solve(m - np.eye(TRANSVERSE_DIM), r)
-            r_new = self._closed_orbit_residual_vector(delta, x_new, ds, method)
+            r_new = self._closed_orbit_residual_vector(delta, x_new, ds)
             if not np.linalg.norm(r_new) < np.linalg.norm(r):
                 break
             x, r = x_new, r_new

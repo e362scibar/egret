@@ -7,7 +7,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.5
+#       jupytext_version: 1.19.3
 #   kernelspec:
 #     display_name: egret
 #     language: python
@@ -72,6 +72,12 @@ import numpy as np
 
 import egret.python as pyegret
 import egret.cpp as cppegret
+
+
+def with_method(elem, method):
+    """Set the integration method of an element and return it, for use in a call chain."""
+    elem.set_integration_method(method)
+    return elem
 
 try:
     from IPython.display import display
@@ -209,8 +215,8 @@ print("Case 3 passed: zero amplitude and k2 = 0 reduce to a drift")
 
 # %%
 for method in METHODS:
-    py_m = make_sextupole(pyegret).transfer_matrix(make_coordinate(pyegret), DS, method)
-    cpp_m = make_sextupole(cppegret).transfer_matrix(make_coordinate(cppegret), DS, method)
+    py_m = with_method(make_sextupole(pyegret), method).transfer_matrix(make_coordinate(pyegret), DS)
+    cpp_m = with_method(make_sextupole(cppegret), method).transfer_matrix(make_coordinate(cppegret), DS)
     assert_close(cpp_m, py_m, err_msg=f"parity {method}")
 print("Case 4 passed: transfer matrix parity for midpoint, rk4, and symplectic methods")
 
@@ -221,7 +227,7 @@ print("Case 4 passed: transfer matrix parity for midpoint, rk4, and symplectic m
 # %%
 for module in (pyegret, cppegret):
     for method in SYMPLECTIC_METHODS:
-        tmat = make_sextupole(module).transfer_matrix(make_coordinate(module), DS, method)
+        tmat = with_method(make_sextupole(module), method).transfer_matrix(make_coordinate(module), DS)
         residual = symplectic_residual(tmat)
         assert residual < 1.0e-12, f"{module.__name__} {method} residual {residual:.3e}"
 print("Case 5 passed: symplectic integrators produce symplectic transfer matrices in both backends")
@@ -232,10 +238,9 @@ print("Case 5 passed: symplectic integrators produce symplectic transfer matrice
 
 # %%
 STEP_SIZES = np.array([0.1, 0.05, 0.025])
-reference = make_sextupole(pyegret).transfer_matrix(make_coordinate(pyegret), 1.0e-3, "symplectic4")
+reference = with_method(make_sextupole(pyegret), "symplectic4").transfer_matrix(make_coordinate(pyegret), 1.0e-3)
 for module in (pyegret, cppegret):
-    errors = np.array([np.max(np.abs(make_sextupole(module).transfer_matrix(make_coordinate(module), ds,
-                                                                            "symplectic4") - reference))
+    errors = np.array([np.max(np.abs(with_method(make_sextupole(module), "symplectic4").transfer_matrix(make_coordinate(module), ds) - reference))
                        for ds in STEP_SIZES])
     assert np.all(np.diff(errors) <= 0.0), f"{module.__name__} error does not decrease with ds"
 print("Case 6 passed: symplectic-4 error decreases with the step size in both backends")
@@ -247,10 +252,10 @@ print("Case 6 passed: symplectic-4 error decreases with the step size in both ba
 # The midpoint integrator is second order, so its error should fall by about 4 when `ds` is halved.
 
 # %%
-midpoint_ref = make_sextupole(pyegret).transfer_matrix(make_coordinate(pyegret), 1.0e-3, "symplectic4")
-py_err = np.array([np.max(np.abs(make_sextupole(pyegret).transfer_matrix(make_coordinate(pyegret), ds, "midpoint")
+midpoint_ref = with_method(make_sextupole(pyegret), "symplectic4").transfer_matrix(make_coordinate(pyegret), 1.0e-3)
+py_err = np.array([np.max(np.abs(with_method(make_sextupole(pyegret), "midpoint").transfer_matrix(make_coordinate(pyegret), ds)
                                  - midpoint_ref)) for ds in STEP_SIZES])
-cpp_err = np.array([np.max(np.abs(make_sextupole(cppegret).transfer_matrix(make_coordinate(cppegret), ds, "midpoint")
+cpp_err = np.array([np.max(np.abs(with_method(make_sextupole(cppegret), "midpoint").transfer_matrix(make_coordinate(cppegret), ds)
                                   - midpoint_ref)) for ds in STEP_SIZES])
 display({"case7_ds": STEP_SIZES, "case7_py_error": py_err, "case7_cpp_error": cpp_err})
 plot_convergence(STEP_SIZES, py_err, cpp_err)
@@ -385,10 +390,10 @@ def trajectory_case(module, k2: float, kick: tuple[float, float], method: str) -
     shift = TRAJ_DISP0.copy()
     shift[5] = 1.0
     cood_delta = module.Coordinate(TRAJ_OFFSET + shift * TRAJ_DELTA, 0.0)
-    arr, _, disp_arr = sex.transfer_array(cood0, ds=TRAJ_DS, disp0=disp0, method=method)
-    arr_delta, _, _ = sex.transfer_array(cood_delta, ds=TRAJ_DS, method=method)
-    single, _, _ = sex.transfer(module.Coordinate(TRAJ_OFFSET.copy()), disp0=disp0, ds=TRAJ_DS, method=method)
-    zero_amp, _, _ = sex.transfer(module.Coordinate(np.zeros(STATE_DIM)), ds=TRAJ_DS, method=method)
+    arr, _, disp_arr = with_method(sex, method).transfer_array(cood0, ds=TRAJ_DS, disp0=disp0)
+    arr_delta, _, _ = with_method(sex, method).transfer_array(cood_delta, ds=TRAJ_DS)
+    single, _, _ = with_method(sex, method).transfer(module.Coordinate(TRAJ_OFFSET.copy()), disp0=disp0, ds=TRAJ_DS)
+    zero_amp, _, _ = with_method(sex, method).transfer(module.Coordinate(np.zeros(STATE_DIM)), ds=TRAJ_DS)
     return {
         "s": np.asarray(arr.s, dtype=float),
         "vector": np.asarray(arr.vector, dtype=float),
@@ -492,7 +497,7 @@ ALIGN_METHODS = ("midpoint", "rk4", "symplectic1", "symplectic2", "symplectic4")
 
 
 def centred_map(module, centred, vector: np.ndarray, method: str) -> np.ndarray:
-    return centred.transfer(module.Coordinate(vector.copy(), 0.0), None, None, DS, method)[0].vector
+    return with_method(centred, method).transfer(module.Coordinate(vector.copy(), 0.0), None, None, DS)[0].vector
 
 
 def expected_aligned(module, centred, vector: np.ndarray, dx: float, dy: float, ds: float, method: str) -> np.ndarray:
@@ -507,8 +512,7 @@ for dx, dy, ds in ALIGN_CASES:
         for module in (pyegret, cppegret):
             centred = make_sextupole(module)
             aligned = make_sextupole(module, dx=dx, dy=dy, ds=ds)
-            cood, _, _ = aligned.transfer(module.Coordinate(COORD_VECTOR.copy(), 0.0), None, None, DS,
-                                          method)
+            cood, _, _ = with_method(aligned, method).transfer(module.Coordinate(COORD_VECTOR.copy(), 0.0), None, None, DS)
             expected = expected_aligned(module, centred, COORD_VECTOR, dx, dy, ds, method)
             assert_close(cood.vector, expected, atol=1.0e-9,
                          err_msg=f"{module.__name__} {method} dx={dx} dy={dy} ds={ds}")

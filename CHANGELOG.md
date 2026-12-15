@@ -46,11 +46,16 @@ history and tags; commit hashes are given in parentheses.
 
 ### Changed
 
-- **Breaking (pyegret):** `Ring.update` is now `update(delta=0., ds=0.1, method='symplectic4')` and
-  `Ring.find_initial_coordinate_of_closed_orbit` is `(guess, ds=0.1, method='symplectic4', tol=None, maxiter=500)`,
-  matching cppegret. `ds` and `method` are now used for the closed-orbit search, the one-turn matrix, the dispersion
-  and the radiation integrals; pyegret previously ignored `method` there and had no `ds`. Migration: pass `method`
-  by keyword (`ring.update(method='rk4')`); a positional `ring.update(0., 'rk4')` now sets `ds` and fails.
+- **Breaking (pyegret and cppegret):** the integration method is now a property of each element instead of a
+  per-call argument. Every `method` parameter was removed (`transfer`, `transfer_array`, `transfer_matrix(_array)`,
+  `map_vector(_array)`, `dispersion(_array)`, `radiation_integrals`, `*_from_s`, `Ring.update`,
+  `Ring.find_initial_coordinate_of_closed_orbit`). Use `element.integration_method = 'rk4'` or
+  `element.set_integration_method('rk4')` (`Element::set_integration_method` in C++); on a `Lattice` or `Ring` it is
+  applied to every descendant. The default is `symplectic4`, and `clone()`/`copy()`/`partial_element_from_s()` keep
+  the method. Cached `Ring` quantities are not recomputed when the method changes; call `Ring.update()` again.
+  Migration: `ring.update(0., 0.1, 'rk4')` becomes `ring.set_integration_method('rk4'); ring.update(0., 0.1)`.
+  Also in this release, `Ring.update` and `find_initial_coordinate_of_closed_orbit` of pyegret take `ds` like
+  cppegret, and use it for the closed-orbit search, the one-turn matrix, the dispersion and the radiation integrals.
 - `Ring.update()` (pyegret and cppegret) now starts the closed-orbit search from the previous closed orbit.
   `find_initial_coordinate_of_closed_orbit` first tries Newton iterations from the guess and only falls back to the
   Nelder-Mead search if they do not converge. On the SPring-8-II ring the pyegret closed-orbit search drops from about
