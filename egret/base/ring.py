@@ -128,12 +128,13 @@ class Ring(Element):
         pass
 
     @abstractmethod
-    def update(self, delta: float = 0., method: str = 'symplectic4') -> bool:
+    def update(self, delta: float = 0., ds: float = 0.1, method: str = 'symplectic4') -> bool:
         '''
         Update transfer matrix, dispersion, and emittance.
 
         Args:
             delta float: Relative momentum deviation (default: 0.).
+            ds float: Maximum longitudinal step size [m] for integration (default: 0.1).
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
 
         Returns:
@@ -142,12 +143,13 @@ class Ring(Element):
         pass
 
     @abstractmethod
-    def find_initial_coordinate_of_closed_orbit(guess: Coordinate = None, method: str = 'symplectic4') -> None:
+    def find_initial_coordinate_of_closed_orbit(guess: Coordinate = None, ds: float = 0.1, method: str = 'symplectic4') -> None:
         '''
         Find initial coordinate of the closed orbit using Newton-Raphson method.
 
         Args:
             guess Coordinate: Initial guess of the closed orbit.
+            ds float: Maximum longitudinal step size [m] for integration (default: 0.1).
             method str: Integration method ('midpoint', 'rk4', 'symplectic{1,2,4}').
         '''
         pass

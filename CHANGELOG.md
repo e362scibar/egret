@@ -31,6 +31,11 @@ history and tags; commit hashes are given in parentheses.
 
 ### Changed
 
+- **Breaking (pyegret):** `Ring.update` is now `update(delta=0., ds=0.1, method='symplectic4')` and
+  `Ring.find_initial_coordinate_of_closed_orbit` is `(guess, ds=0.1, method='symplectic4', tol=None, maxiter=500)`,
+  matching cppegret. `ds` and `method` are now used for the closed-orbit search, the one-turn matrix, the dispersion
+  and the radiation integrals; pyegret previously ignored `method` there and had no `ds`. Migration: pass `method`
+  by keyword (`ring.update(method='rk4')`); a positional `ring.update(0., 'rk4')` now sets `ds` and fails.
 - `Ring.update()` (pyegret and cppegret) now starts the closed-orbit search from the previous closed orbit.
   `find_initial_coordinate_of_closed_orbit` first tries Newton iterations from the guess and only falls back to the
   Nelder-Mead search if they do not converge. On the SPring-8-II ring the pyegret closed-orbit search drops from about
