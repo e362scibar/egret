@@ -68,12 +68,11 @@ namespace {
         egret::util::PlaneStrength strength_y;
         strength_y.k = -kabs;
         strength_y.f = force.imag();
-        const auto map =
-            egret::util::linear_magnet_map(rel, Eigen::ArrayXd::Constant(1, length), strength_x, strength_y, tilt);
-        egret::Vector6d vec1 = map.vectors.col(0);
+        const auto map = egret::util::linear_magnet_point(rel, length, strength_x, strength_y, tilt);
+        egret::Vector6d vec1 = map.vector;
         vec1(egret::IDX_X) += vec0(egret::IDX_X);
         vec1(egret::IDX_Y) += vec0(egret::IDX_Y);
-        return {vec1, map.jacobians.front()};
+        return {vec1, map.jacobian};
     }
 
 } // namespace

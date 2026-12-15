@@ -98,7 +98,8 @@ egret::Matrix6d egret::Quadrupole::transfer_matrix(const std::optional<Coordinat
     (void)ds;
     (void)method;
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
-    return magnet_map(vec0, Eigen::ArrayXd::Constant(1, length_)).jacobians.front();
+    const auto [strength_x, strength_y] = plane_strengths();
+    return util::linear_magnet_point(vec0, length_, strength_x, strength_y, tilt_).jacobian;
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
@@ -114,7 +115,8 @@ egret::Vector6d egret::Quadrupole::map_vector(const egret::Vector6d &vec0, const
                                               const IntegrationMethod method) const noexcept(false) {
     (void)ds;
     (void)method;
-    return magnet_map(vec0, Eigen::ArrayXd::Constant(1, length_)).vectors.col(0);
+    const auto [strength_x, strength_y] = plane_strengths();
+    return util::linear_magnet_point(vec0, length_, strength_x, strength_y, tilt_).vector;
 }
 
 egret::Matrix6Xd egret::Quadrupole::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,

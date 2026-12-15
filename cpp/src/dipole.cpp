@@ -78,7 +78,8 @@ egret::Matrix6d egret::Dipole::transfer_matrix(const std::optional<Coordinate> &
     (void)ds;
     (void)method;
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
-    return magnet_map(vec0, Eigen::ArrayXd::Constant(1, length_)).jacobians.front();
+    const auto [strength_x, strength_y] = plane_strengths(vec0(egret::IDX_DELTA));
+    return util::linear_magnet_point(vec0, length_, strength_x, strength_y, 0.0).jacobian;
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
@@ -94,7 +95,8 @@ egret::Vector6d egret::Dipole::map_vector(const egret::Vector6d &vec0, const dou
                                           const IntegrationMethod method) const noexcept(false) {
     (void)ds;
     (void)method;
-    return magnet_map(vec0, Eigen::ArrayXd::Constant(1, length_)).vectors.col(0);
+    const auto [strength_x, strength_y] = plane_strengths(vec0(egret::IDX_DELTA));
+    return util::linear_magnet_point(vec0, length_, strength_x, strength_y, 0.0).vector;
 }
 
 egret::Matrix6Xd egret::Dipole::map_vector_array(const egret::Vector6d &vec0, const double ds, const bool endpoint,

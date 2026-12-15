@@ -9,6 +9,15 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Changed
+
+- Linear magnets (quadrupole, dipole, and the linear step of nonlinear multipoles) no longer allocate per call and
+  evaluate the basis functions C, S and T of `x'' = -K x` in closed form with sinc (`1 - C = 2 sin^2(theta / 2)`)
+  instead of a fixed 20-term Taylor series. W is computed only when the path length depends on delta, with a short
+  series for `|K s^2| < 1`. On SPring-8-II `transfer_matrix` takes 1.3 ms per turn instead of 2.3 ms; results agree
+  with exact rational series to about 1e-15, and one-turn matrices differ from the previous version by about 1e-12
+  through rounding.
+
 ### Fixed
 
 - Pure tracking (`transfer`, `transfer_array` without an envelope or dispersion) no longer computes the transfer

@@ -78,6 +78,14 @@ namespace egret::util {
         std::vector<egret::Matrix6d> jacobians;
     };
 
+    /// @brief Canonical vector and Jacobian of a linear magnet at one position (no heap allocation).
+    struct LinearMagnetPoint {
+        /// Canonical vector
+        egret::Vector6d vector{egret::Vector6d::Zero()};
+        /// Jacobian
+        egret::Matrix6d jacobian{egret::Matrix6d::Identity()};
+    };
+
     /**
  * @brief Exact solution of one plane and its derivatives.
  * @param x0 Initial position (m)
@@ -94,6 +102,18 @@ namespace egret::util {
  * @return Rotation matrix
  */
     egret::Matrix6d rotation6(double tilt) noexcept;
+
+    /**
+ * @brief Canonical map and Jacobian of a linear magnet at one position, without heap allocation.
+ * @param vec0 Initial canonical vector
+ * @param s Position from the entrance (m)
+ * @param strength_x Strengths of the (rotated) horizontal plane
+ * @param strength_y Strengths of the (rotated) vertical plane
+ * @param tilt Tilt angle (rad)
+ * @return Vector and Jacobian at s
+ */
+    LinearMagnetPoint linear_magnet_point(const egret::Vector6d &vec0, double s, const PlaneStrength &strength_x,
+                                          const PlaneStrength &strength_y, double tilt) noexcept;
 
     /**
  * @brief Canonical map and Jacobian of a linear magnet at the positions s.

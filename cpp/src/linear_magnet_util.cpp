@@ -32,26 +32,42 @@
 
 namespace {
 
-    /// |K s^2| below this value uses the Taylor series of the basis functions, above it the closed forms
-    constexpr double SERIES_LIMIT = 4.0;
-    /// Number of Taylor terms
-    constexpr int SERIES_TERMS = 20;
-    /// Number of factorials needed by the series
-    constexpr int FACTORIAL_COUNT = 2 * SERIES_TERMS + 5;
+    /// |K s^2| below this value uses the Taylor series of W, above it the closed form (relative error ~ 6 eps / |K s^2|)
+    constexpr double W_SERIES_LIMIT = 1.0;
+    /// Maximum number of Taylor terms of W
+    constexpr int W_SERIES_TERMS = 12;
+    /// Number of inverse factorials needed by the series
+    constexpr int FACTORIAL_COUNT = 2 * W_SERIES_TERMS + 5;
+    /// The series stops once the largest remaining term falls below this value
+    constexpr double SERIES_TOLERANCE = 1.0e-20;
+    constexpr double HALF = 0.5;
+    constexpr double ONE_SIXTH = 1.0 / 6.0;
 
-    /// Factorials 0! .. (FACTORIAL_COUNT - 1)!
-    std::array<double, FACTORIAL_COUNT> make_factorials() noexcept {
+    /// Inverse factorials 1/0! .. 1/(FACTORIAL_COUNT - 1)!
+    std::array<double, FACTORIAL_COUNT> make_inverse_factorials() noexcept {
         std::array<double, FACTORIAL_COUNT> out{};
+        double fact = 1.0;
         out[0] = 1.0;
         for (const int n : std::views::iota(1, FACTORIAL_COUNT)) {
-            out[static_cast<std::size_t>(n)] = out[static_cast<std::size_t>(n - 1)] * n;
+            fact *= n;
+            out[static_cast<std::size_t>(n)] = 1.0 / fact;
         }
         return out;
     }
 
-    const std::array<double, FACTORIAL_COUNT> &factorials() noexcept {
-        static const auto fact = make_factorials();
-        return fact;
+    const std::array<double, FACTORIAL_COUNT> &inverse_factorials() noexcept {
+        static const auto inv_fact = make_inverse_factorials();
+        return inv_fact;
+    }
+
+    /// sin(u) / u, continued to 1 at u = 0
+    double sinc(const double u) noexcept {
+        return u == 0.0 ? 1.0 : std::sin(u) / u;
+    }
+
+    /// sinh(u) / u, continued to 1 at u = 0
+    double sinhc(const double u) noexcept {
+        return u == 0.0 ? 1.0 : std::sinh(u) / u;
     }
 
     /// Basis functions of x'' = -k x
@@ -62,41 +78,45 @@ namespace {
         double w{0.0};
     };
 
+    /// W = (s - S) / k as a power series of z = k s^2: s^3 sum (-z)^n / (2n + 3)!
+    double w_series(const double z, const double s) noexcept {
+        const auto &inv_fact = inverse_factorials();
+        double sum = 0.0;
+        double power = 1.0;
+        for (const int n : std::views::iota(0, W_SERIES_TERMS)) {
+            const double term = power * inv_fact[static_cast<std::size_t>(2 * n + 3)];
+            sum += term;
+            if (std::abs(term) < SERIES_TOLERANCE * ONE_SIXTH) {
+                break;
+            }
+            power *= -z;
+        }
+        return sum * s * s * s;
+    }
+
     /**
  * @brief Basis functions C = cos(sqrt(k) s), S = sin(sqrt(k) s) / sqrt(k), T = (1 - C) / k, W = (s - S) / k
  *        (cosh/sinh for k < 0), continued analytically to k = 0. They obey C' = -k S, S' = C, T' = S, W' = T.
+ *
+ * C, S and T use sinc and 1 - C = 2 sin^2(theta / 2), so they have no cancellation. Only W needs a series for small
+ * |k s^2|; it is skipped unless need_w is set.
+ *
+ * @param k Focusing strength
+ * @param s Path length
+ * @param need_w Whether W is required (only when the path-length change depends on delta)
  */
-    Basis basis_functions(const double k, const double s) noexcept {
+    Basis basis_functions(const double k, const double s, const bool need_w) noexcept {
         Basis out;
-        const double z = k * s * s;
-        if (std::abs(z) < SERIES_LIMIT) {
-            const auto &fact = factorials();
-            double power = 1.0;
-            for (const int n : std::views::iota(0, SERIES_TERMS)) {
-                const auto i = static_cast<std::size_t>(2 * n);
-                out.c += power / fact[i];
-                out.s += power / fact[i + 1];
-                out.t += power / fact[i + 2];
-                out.w += power / fact[i + 3];
-                power *= -z;
-            }
-            const double s2 = s * s;
-            out.s *= s;
-            out.t *= s2;
-            out.w *= s2 * s;
+        const double theta = std::sqrt(std::abs(k)) * s;
+        const double half_sinc = k >= 0.0 ? sinc(HALF * theta) : sinhc(HALF * theta);
+        out.c = k >= 0.0 ? std::cos(theta) : std::cosh(theta);
+        out.s = s * (k >= 0.0 ? sinc(theta) : sinhc(theta));
+        out.t = HALF * s * s * half_sinc * half_sinc;
+        if (!need_w) {
             return out;
         }
-        const double root = std::sqrt(std::abs(k));
-        const double arg = root * s;
-        if (k > 0.0) {
-            out.c = std::cos(arg);
-            out.s = std::sin(arg) / root;
-        } else {
-            out.c = std::cosh(arg);
-            out.s = std::sinh(arg) / root;
-        }
-        out.t = (1.0 - out.c) / k;
-        out.w = (s - out.s) / k;
+        const double z = k * s * s;
+        out.w = std::abs(z) < W_SERIES_LIMIT ? w_series(z, s) : (s - out.s) / k;
         return out;
     }
 
@@ -107,7 +127,7 @@ egret::util::PlaneResult egret::util::plane_solution(const double x0, const doub
     const double k = strength.k;
     const double f = strength.f;
     const double f_d = strength.f_d;
-    const Basis b = basis_functions(k, s);
+    const Basis b = basis_functions(k, s, f_d != 0.0);
     PlaneResult out;
     out.x = b.c * x0 + b.s * p0 + f * b.t;
     out.p = -k * b.s * x0 + b.c * p0 + f * b.s;
@@ -135,37 +155,46 @@ egret::Matrix6d egret::util::rotation6(const double tilt) noexcept {
     return rmat;
 }
 
+egret::util::LinearMagnetPoint egret::util::linear_magnet_point(const egret::Vector6d &vec0, const double s,
+                                                                const PlaneStrength &strength_x,
+                                                                const PlaneStrength &strength_y,
+                                                                const double tilt) noexcept {
+    const bool tilted = tilt != 0.0;
+    const egret::Matrix6d rmat = tilted ? rotation6(tilt) : egret::Matrix6d::Identity().eval();
+    const egret::Vector6d v = tilted ? (rmat * vec0).eval() : vec0;
+    const PlaneResult px = plane_solution(v(egret::IDX_X), v(egret::IDX_PX), strength_x, s);
+    const PlaneResult py = plane_solution(v(egret::IDX_Y), v(egret::IDX_PY), strength_y, s);
+    LinearMagnetPoint out;
+    out.vector << px.x, px.p, py.x, py.p, v(egret::IDX_Z) + px.dz + py.dz, v(egret::IDX_DELTA);
+    egret::Matrix6d jac = egret::Matrix6d::Zero();
+    jac.block<2, 2>(0, 0) = px.jac;
+    jac.block<2, 2>(2, 2) = py.jac;
+    jac.block<2, 1>(0, egret::IDX_DELTA) = px.d_delta;
+    jac.block<2, 1>(2, egret::IDX_DELTA) = py.d_delta;
+    jac.block<1, 2>(egret::IDX_Z, 0) = px.dz_dv.transpose();
+    jac.block<1, 2>(egret::IDX_Z, 2) = py.dz_dv.transpose();
+    jac(egret::IDX_Z, egret::IDX_Z) = 1.0;
+    jac(egret::IDX_Z, egret::IDX_DELTA) = px.dz_ddelta + py.dz_ddelta;
+    jac(egret::IDX_DELTA, egret::IDX_DELTA) = 1.0;
+    if (tilted) {
+        out.vector = rmat.transpose() * out.vector;
+        jac = rmat.transpose() * jac * rmat;
+    }
+    out.jacobian = jac;
+    return out;
+}
+
 egret::util::LinearMagnetMap egret::util::linear_magnet_map(const egret::Vector6d &vec0, const Eigen::ArrayXd &s,
                                                             const PlaneStrength &strength_x,
                                                             const PlaneStrength &strength_y,
                                                             const double tilt) noexcept {
-    const bool tilted = tilt != 0.0;
-    const egret::Matrix6d rmat = tilted ? rotation6(tilt) : egret::Matrix6d::Identity().eval();
-    const egret::Vector6d v = rmat * vec0;
     LinearMagnetMap out;
     out.vectors.resize(egret::STATE_DIM, s.size());
     out.jacobians.reserve(static_cast<std::size_t>(s.size()));
     for (const Eigen::Index i : std::views::iota(Eigen::Index{0}, s.size())) {
-        const PlaneResult px = plane_solution(v(egret::IDX_X), v(egret::IDX_PX), strength_x, s(i));
-        const PlaneResult py = plane_solution(v(egret::IDX_Y), v(egret::IDX_PY), strength_y, s(i));
-        egret::Vector6d vec;
-        vec << px.x, px.p, py.x, py.p, v(egret::IDX_Z) + px.dz + py.dz, v(egret::IDX_DELTA);
-        egret::Matrix6d jac = egret::Matrix6d::Zero();
-        jac.block<2, 2>(0, 0) = px.jac;
-        jac.block<2, 2>(2, 2) = py.jac;
-        jac.block<2, 1>(0, egret::IDX_DELTA) = px.d_delta;
-        jac.block<2, 1>(2, egret::IDX_DELTA) = py.d_delta;
-        jac.block<1, 2>(egret::IDX_Z, 0) = px.dz_dv.transpose();
-        jac.block<1, 2>(egret::IDX_Z, 2) = py.dz_dv.transpose();
-        jac(egret::IDX_Z, egret::IDX_Z) = 1.0;
-        jac(egret::IDX_Z, egret::IDX_DELTA) = px.dz_ddelta + py.dz_ddelta;
-        jac(egret::IDX_DELTA, egret::IDX_DELTA) = 1.0;
-        if (tilted) {
-            vec = rmat.transpose() * vec;
-            jac = rmat.transpose() * jac * rmat;
-        }
-        out.vectors.col(i) = vec;
-        out.jacobians.push_back(jac);
+        const LinearMagnetPoint point = linear_magnet_point(vec0, s(i), strength_x, strength_y, tilt);
+        out.vectors.col(i) = point.vector;
+        out.jacobians.push_back(point.jacobian);
     }
     return out;
 }
