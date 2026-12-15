@@ -17,6 +17,8 @@ history and tags; commit hashes are given in parentheses.
   series for `|K s^2| < 1`. On SPring-8-II `transfer_matrix` takes 1.3 ms per turn instead of 2.3 ms; results agree
   with exact rational series to about 1e-15, and one-turn matrices differ from the previous version by about 1e-12
   through rounding.
+- `NonlinearMultipole::transfer_matrix` and `map_vector` step through the element without storing every intermediate
+  matrix or vector. On SPring-8-II `transfer_matrix` takes 1.1 ms per turn instead of 1.3 ms.
 
 ### Fixed
 

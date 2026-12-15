@@ -75,6 +75,20 @@ namespace {
         return {vec1, map.jacobian};
     }
 
+    /**
+     * @brief Number of equal steps that Element::s_array(length, ds, true) uses to cover the element.
+     * @param length Element length [m].
+     * @param ds Maximum step size [m].
+     * @return Number of steps; zero for a zero-length element.
+     */
+    std::size_t step_count(const double length, const double ds) noexcept {
+        const double abs_len = std::abs(length);
+        if (abs_len == 0.0) {
+            return 0;
+        }
+        return static_cast<std::size_t>(std::ceil(abs_len / std::abs(ds)));
+    }
+
 } // namespace
 
 egret::NonlinearMultipole::StepResult egret::NonlinearMultipole::step_by_midpoint_method(const egret::Vector6d &vec0,
@@ -182,8 +196,25 @@ egret::NonlinearMultipole::transfer_matrix_array(const std::optional<Coordinate>
 
 egret::Matrix6d egret::NonlinearMultipole::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds,
                                                            const IntegrationMethod method) const noexcept(false) {
-    const auto [tmat_list, s_ary] = transfer_matrix_array(cood0, ds, true, method);
-    return tmat_list.back();
+    // Only the end point is needed, so step through the element without storing the intermediate matrices
+    egret::Vector6d vec = egret::Vector6d::Zero();
+    if (cood0) {
+        Coordinate cood = eu::drift_coordinate(*cood0, ds_);
+        cood.x(cood.x() - dx_);
+        cood.y(cood.y() - dy_);
+        vec = cood.vector();
+    }
+    egret::Matrix6d tmat = egret::Matrix6d::Identity();
+    const auto step_method = get_step_func_ptr(method);
+    const std::size_t n_step = step_count(length_, ds);
+    const double step = n_step > 0 ? length_ / static_cast<double>(n_step) : 0.0;
+    for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
+        (void)i;
+        const auto [tmat_step, vec_next] = (this->*step_method)(vec, step, true);
+        vec = vec_next;
+        tmat = (*tmat_step) * tmat;
+    }
+    return tmat;
 }
 
 egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector6d &vec0, const double ds,
@@ -203,6 +234,14 @@ egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector
 
 egret::Vector6d egret::NonlinearMultipole::map_vector(const egret::Vector6d &vec0, const double ds,
                                                       const IntegrationMethod method) const noexcept(false) {
-    const Eigen::ArrayXd s_ary = Element::s_array(ds, true);
-    return map_vector_array(vec0, ds, true, method).col(s_ary.size() - 1);
+    // Only the end point is needed, so step through the element without storing the intermediate vectors
+    egret::Vector6d vec = vec0;
+    const auto step_method = get_step_func_ptr(method);
+    const std::size_t n_step = step_count(length_, ds);
+    const double step = n_step > 0 ? length_ / static_cast<double>(n_step) : 0.0;
+    for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
+        (void)i;
+        vec = (this->*step_method)(vec, step, false).second;
+    }
+    return vec;
 }
