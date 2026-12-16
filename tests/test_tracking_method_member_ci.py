@@ -148,8 +148,8 @@ def test_ring_copy_keeps_the_settings(backend):
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
-def test_canonical_rigor_of_dipole_is_not_implemented_yet(backend):
-    dipole = backend.Dipole("B", LENGTH, ANGLE)
-    dipole.tracking_method = "canonical_rigor"
-    with pytest.raises((RuntimeError, NotImplementedError)):
-        dipole.transfer(backend.Coordinate(np.zeros(6)))
+def test_canonical_rigor_runs_for_every_leaf(backend):
+    lat = make_lattice(backend)
+    lat.tracking_method = "canonical_rigor"
+    cood, _, _ = lat.transfer(backend.Coordinate(np.zeros(6)))
+    assert np.all(np.isfinite(np.asarray(cood.vector)))

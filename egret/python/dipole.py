@@ -21,6 +21,7 @@
 from __future__ import annotations
 from ..base.dipole import Dipole as DipoleABC
 from .element import Element
+from .rigor_util import RigorForce
 from .coordinate import Coordinate
 from .coordinatearray import CoordinateArray
 from .envelope import Envelope
@@ -211,11 +212,17 @@ class Dipole(DipoleABC, Element):
         strength_x, strength_y = self._plane_strengths(vec0[5])
         return linear_magnet_map(vec0, s, strength_x, strength_y)
 
-    def _rigor_supported(self) -> bool:
+    def _rigor_curvature(self) -> float:
         '''
-        The canonical_rigor tracking of the dipole is not implemented yet.
+        Curvature h = angle / length of the reference path.
         '''
-        return False
+        return self._angle / self._length
+
+    def _rigor_field(self, x: float, y: float) -> RigorForce:
+        '''
+        Quadrupole component force (-k1 x, k1 y) of the combined-function dipole, in the element frame.
+        '''
+        return RigorForce(fx=-self._k1 * x, fy=self._k1 * y, gxx=-self._k1, gyy=self._k1)
 
     def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''

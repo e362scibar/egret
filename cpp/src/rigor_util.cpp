@@ -26,12 +26,110 @@
 
 #include "egret/rigor_util.hpp"
 
+#include <array>
 #include <cmath>
+#include <ranges>
 
 namespace egret::util {
 
     namespace {
         constexpr double TWO = 2.0;
+        //! Number of independent variables of the bend body: x, px, py, delta
+        constexpr int BEND_VARS = 4;
+        constexpr int BEND_X = 0;
+        constexpr int BEND_PX = 1;
+        constexpr int BEND_PY = 2;
+        constexpr int BEND_DELTA = 3;
+
+        /// @brief Value with its derivatives with respect to the bend-body variables (forward-mode differentiation).
+        struct Dual {
+            double v{0.0};
+            Eigen::Matrix<double, BEND_VARS, 1> d{Eigen::Matrix<double, BEND_VARS, 1>::Zero()};
+        };
+
+        Dual operator+(const Dual &a, const Dual &b) {
+            return {a.v + b.v, a.d + b.d};
+        }
+        Dual operator-(const Dual &a, const Dual &b) {
+            return {a.v - b.v, a.d - b.d};
+        }
+        Dual operator-(const Dual &a) {
+            return {-a.v, -a.d};
+        }
+        Dual operator*(const Dual &a, const Dual &b) {
+            return {a.v * b.v, a.d * b.v + b.d * a.v};
+        }
+        Dual operator/(const Dual &a, const Dual &b) {
+            return {a.v / b.v, (a.d - b.d * (a.v / b.v)) / b.v};
+        }
+        Dual operator+(const Dual &a, const double b) {
+            return {a.v + b, a.d};
+        }
+        Dual operator+(const double a, const Dual &b) {
+            return {a + b.v, b.d};
+        }
+        Dual operator-(const Dual &a, const double b) {
+            return {a.v - b, a.d};
+        }
+        Dual operator-(const double a, const Dual &b) {
+            return {a - b.v, -b.d};
+        }
+        Dual operator*(const Dual &a, const double b) {
+            return {a.v * b, a.d * b};
+        }
+        Dual operator*(const double a, const Dual &b) {
+            return {a * b.v, b.d * a};
+        }
+        Dual operator/(const Dual &a, const double b) {
+            return {a.v / b, a.d / b};
+        }
+        Dual sqrt(const Dual &a) {
+            const double root = std::sqrt(a.v);
+            return {root, a.d / (TWO * root)};
+        }
+        Dual atan2(const Dual &y, const Dual &x) {
+            const double norm = x.v * x.v + y.v * y.v;
+            return {std::atan2(y.v, x.v), (x.v * y.d - y.v * x.d) / norm};
+        }
+        double sqrt(const double a) {
+            return std::sqrt(a);
+        }
+        double atan2(const double y, const double x) {
+            return std::atan2(y, x);
+        }
+
+        /// @brief Outputs of the closed-form bend body: exit position, exit momentum, turning angle.
+        template <class T> struct BendOut {
+            T x1;
+            T px1;
+            T turn;
+        };
+
+        /// @brief Closed-form bend body for h > 0 (see rigor_bend_map).
+        template <class T>
+        BendOut<T> bend_body(const T &x0, const T &px, const T &py, const T &delta, const double h, const double length,
+                             const double beta0_sq) {
+            const T a_sq = 1.0 + TWO * delta + beta0_sq * (delta * delta) - py * py;
+            const T p_long = sqrt(a_sq - px * px);
+            const T u0 = 1.0 + h * x0;
+            const double theta = h * length;
+            const double cos_t = std::cos(theta);
+            const double sin_t = std::sin(theta);
+            const T shift = u0 - p_long;
+            const T t_val = shift * cos_t + px * sin_t;
+            const T u1 = t_val + sqrt(t_val * t_val - u0 * u0 + TWO * u0 * p_long);
+            const T px1 = px * cos_t - shift * sin_t;
+            const T p1 = sqrt(a_sq - px1 * px1);
+            const T dphi = atan2(p1 * px - px1 * p_long, px1 * px + p1 * p_long);
+            return {(u1 - 1.0) / h, px1, theta + dphi};
+        }
+
+        Dual seed(const double value, const int index) {
+            Dual out;
+            out.v = value;
+            out.d(index) = 1.0;
+            return out;
+        }
     } // namespace
 
     std::size_t step_count(const double length, const double ds) noexcept {
@@ -73,6 +171,56 @@ namespace egret::util {
         jac(IDX_Z, IDX_PX) = -length * c * px * inv_p3;
         jac(IDX_Z, IDX_PY) = -length * c * py * inv_p3;
         jac(IDX_Z, IDX_DELTA) = length * (-beta0_sq * inv_p + c * c * inv_p3);
+        return jac;
+    }
+
+    egret::Vector6d rigor_bend_map(const egret::Vector6d &vec, const double curvature, const double length,
+                                   const double beta0_sq) noexcept {
+        // The body Hamiltonian is symmetric under (x, px, h) -> (-x, -px, -h)
+        const double sign = curvature > 0.0 ? 1.0 : -1.0;
+        const double h = sign * curvature;
+        const double py = vec(IDX_PY);
+        const double delta = vec(IDX_DELTA);
+        const auto out = bend_body<double>(sign * vec(IDX_X), sign * vec(IDX_PX), py, delta, h, length, beta0_sq);
+        egret::Vector6d res = vec;
+        res(IDX_X) = sign * out.x1;
+        res(IDX_PX) = sign * out.px1;
+        res(IDX_Y) += py * out.turn / h;
+        res(IDX_Z) += length - (1.0 + beta0_sq * delta) * out.turn / h;
+        return res;
+    }
+
+    egret::Matrix6d rigor_bend_jacobian(const egret::Vector6d &vec, const double curvature, const double length,
+                                        const double beta0_sq) noexcept {
+        const double sign = curvature > 0.0 ? 1.0 : -1.0;
+        const double h = sign * curvature;
+        const Dual py = seed(vec(IDX_PY), BEND_PY);
+        const Dual delta = seed(vec(IDX_DELTA), BEND_DELTA);
+        const auto out = bend_body<Dual>(seed(sign * vec(IDX_X), BEND_X), seed(sign * vec(IDX_PX), BEND_PX), py, delta,
+                                         h, length, beta0_sq);
+        const Dual y_inc = py * out.turn / h;
+        const Dual z_inc = length - (1.0 + beta0_sq * delta) * out.turn / h;
+        constexpr std::array<int, BEND_VARS> STATE_INDEX{IDX_X, IDX_PX, IDX_PY, IDX_DELTA};
+        // Jacobian in the mirrored variables; the mirror is undone by the signs of the (x, px) rows and columns
+        egret::Matrix6d jac = egret::Matrix6d::Identity();
+        for (const int k : std::views::iota(0, BEND_VARS)) {
+            const int col = STATE_INDEX[static_cast<std::size_t>(k)];
+            jac(IDX_X, col) = out.x1.d(k);
+            jac(IDX_PX, col) = out.px1.d(k);
+            jac(IDX_Y, col) = y_inc.d(k);
+            jac(IDX_PY, col) = col == IDX_PY ? 1.0 : 0.0;
+            jac(IDX_Z, col) = z_inc.d(k);
+            jac(IDX_DELTA, col) = col == IDX_DELTA ? 1.0 : 0.0;
+        }
+        // Rows x, px and columns x, px flip sign with the mirror: J = m J' m
+        if (sign < 0.0) {
+            for (const int row : {IDX_X, IDX_PX}) {
+                jac.row(row) *= -1.0;
+            }
+            for (const int col : {IDX_X, IDX_PX}) {
+                jac.col(col) *= -1.0;
+            }
+        }
         return jac;
     }
 

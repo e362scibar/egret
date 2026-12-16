@@ -14,9 +14,8 @@ history and tags; commit hashes are given in parentheses.
 - `Element.tracking_method` (`'canonical2'` or `'canonical_rigor'`, C++ `Element::TrackingMethod`) and
   `Element.beam_energy` [eV] (optional; `Element.beta0` is derived from it, 1 if unset), set recursively over
   `Lattice` and `Ring` and kept by `clone()`/`copy()`/`partial_element_from_s()`. `Ring` gives its energy to every
-  element. This is the plumbing for the exact-Hamiltonian tracking: `canonical_rigor` is not implemented yet and raises
-  from the leaf map and transfer-matrix functions; `canonical2` (the default for now) is the existing strict
-  second-order tracking. Leaf classes now implement `canonical2_map_vector(_array)` and
+  element. `canonical2` (the default for now) is the existing strict second-order tracking;
+  `canonical_rigor` is the exact-Hamiltonian tracking described below. Leaf classes now implement `canonical2_map_vector(_array)` and
   `canonical2_local_transfer_matrix(_array)` (Python: `_canonical2_*`), and `Element` dispatches on the tracking method.
   Custom leaf subclasses that overrode `map_vector(_array)` should override the `canonical2_*` hooks instead.
 - `canonical_rigor` tracking for the straight elements (`Drift`, `Steering`, `Quadrupole`, `Sextupole`, `Octupole`):
@@ -26,7 +25,14 @@ history and tags; commit hashes are given in parentheses.
   exact drift with thin kicks of the transverse force (drift-kick-drift for `symplectic2`, Yoshida for
   `symplectic4`); `midpoint` and `rk4` integrate the full equations of motion and use the Jacobian of the
   second-order symplectic step as an approximation. Leaf classes provide the force through `rigor_field(x, y)`
-  (C++) / `_rigor_field` (Python). `Dipole` is not implemented yet and raises.
+  (C++) / `_rigor_field` (Python).
+- `canonical_rigor` tracking for `Dipole`: the bend body of `H = delta - (1 + h x) P + h x + h^2 x^2 / 2` is solved
+  in closed form (a circle in the bend plane intersected with the exit plane; the vertical motion and the path length
+  follow from the turning angle), so a pure dipole is exact for any step with the symplectic methods. The
+  quadrupole component enters as thin kicks. The Jacobian is the exact derivative of the closed form (forward-mode
+  differentiation). Negative angles are handled by mirror symmetry; the edge angles and the tilt are ignored as in
+  `canonical2`. The closed form loses accuracy as the curvature goes to zero (about 1e-14 at h = 1e-3 and growing
+  as 1/h), which is irrelevant for real bends.
 - `canonical2` now honors beta0 when a beam energy is set: the longitudinal phase slip
   `z' = (1 - beta0^2) delta = delta / gamma0^2` (Hamiltonian term `-(beta0^2 - 1) delta^2 / 2`) is added in the
   `Element` dispatch for every leaf (maps, transfer matrices, and their arrays; `Element.phase_slip`). It is zero when

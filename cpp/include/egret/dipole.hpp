@@ -198,10 +198,13 @@ public:
      */
     egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
-    /// @brief The canonical_rigor tracking of the dipole is not implemented yet.
-    bool rigor_supported() const noexcept override {
-        return false;
+    /// @brief Curvature h = angle / length of the reference path.
+    double rigor_curvature() const noexcept override {
+        return angle_ / length_;
     }
+
+    /// @brief Quadrupole component force (-k1 x, k1 y) of the combined-function dipole, in the element frame.
+    egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;
 
     /**
      * @brief Canonical map array along the dipole.

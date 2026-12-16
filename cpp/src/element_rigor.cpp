@@ -73,17 +73,21 @@ egret::Element::RigorStep egret::Element::rigor_thin_kick(const egret::Vector6d 
 egret::Element::RigorStep egret::Element::rigor_step(const egret::Vector6d &vec, const double ds, const double beta0_sq,
                                                      const bool want_jacobian) const noexcept(false) {
     const double curvature = rigor_curvature();
-    if (curvature != 0.0) {
-        throw std::runtime_error("Element::rigor_step: the bend body is not implemented yet.");
-    }
     const auto field_at = [this](const egret::Vector6d &v) {
         return rigor_field(v(IDX_X), v(IDX_Y));
     };
-    const auto body = [beta0_sq, want_jacobian](const egret::Vector6d &v, const double length) {
+    const auto body = [beta0_sq, want_jacobian, curvature](const egret::Vector6d &v, const double length) {
         RigorStep out;
-        out.vec = eu::rigor_drift_map(v, length, beta0_sq);
+        if (curvature == 0.0) {
+            out.vec = eu::rigor_drift_map(v, length, beta0_sq);
+            if (want_jacobian) {
+                out.tmat = eu::rigor_drift_jacobian(v, length, beta0_sq);
+            }
+            return out;
+        }
+        out.vec = eu::rigor_bend_map(v, curvature, length, beta0_sq);
         if (want_jacobian) {
-            out.tmat = eu::rigor_drift_jacobian(v, length, beta0_sq);
+            out.tmat = eu::rigor_bend_jacobian(v, curvature, length, beta0_sq);
         }
         return out;
     };

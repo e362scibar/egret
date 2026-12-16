@@ -41,6 +41,8 @@ HALF: Final[float] = 0.5
 RK4_OUTER_WEIGHT: Final[float] = 1.0 / 6.0
 RK4_INNER_WEIGHT: Final[float] = 2.0 / 6.0
 YOSHIDA_EXPONENT: Final[float] = 1.0 / 3.0
+BEND_VARS: Final[int] = 4
+BEND_X, BEND_PX, BEND_PY, BEND_DELTA = range(BEND_VARS)
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,131 @@ def rigor_drift_jacobian(vec: npt.NDArray[np.floating], length: float, beta0_sq:
     jac[IDX_Z, IDX_PX] = -length * c * px * inv_p3
     jac[IDX_Z, IDX_PY] = -length * c * py * inv_p3
     jac[IDX_Z, IDX_DELTA] = length * (-beta0_sq * inv_p + c * c * inv_p3)
+    return jac
+
+
+class _Dual:
+    """Value with its derivatives with respect to (x, px, py, delta) (forward-mode differentiation)."""
+
+    __slots__ = ("v", "d")
+
+    def __init__(self, v: float, d: npt.NDArray[np.floating] | None = None) -> None:
+        self.v = v
+        self.d = np.zeros(BEND_VARS) if d is None else d
+
+    @staticmethod
+    def _lift(other):
+        return other if isinstance(other, _Dual) else _Dual(float(other))
+
+    def __add__(self, other):
+        other = self._lift(other)
+        return _Dual(self.v + other.v, self.d + other.d)
+
+    __radd__ = __add__
+
+    def __sub__(self, other):
+        other = self._lift(other)
+        return _Dual(self.v - other.v, self.d - other.d)
+
+    def __rsub__(self, other):
+        return self._lift(other) - self
+
+    def __neg__(self):
+        return _Dual(-self.v, -self.d)
+
+    def __mul__(self, other):
+        other = self._lift(other)
+        return _Dual(self.v * other.v, self.d * other.v + other.d * self.v)
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, other):
+        other = self._lift(other)
+        return _Dual(self.v / other.v, (self.d - other.d * (self.v / other.v)) / other.v)
+
+    def __rtruediv__(self, other):
+        return self._lift(other) / self
+
+
+def _sqrt(a):
+    if isinstance(a, _Dual):
+        root = math.sqrt(a.v)
+        return _Dual(root, a.d / (TWO * root))
+    return math.sqrt(a) if a > 0.0 else math.nan
+
+
+def _atan2(y, x):
+    if isinstance(y, _Dual):
+        norm = x.v * x.v + y.v * y.v
+        return _Dual(math.atan2(y.v, x.v), (x.v * y.d - y.v * x.d) / norm)
+    return math.atan2(y, x)
+
+
+def _bend_body(x0, px, py, delta, h: float, length: float, beta0_sq: float):
+    """Closed-form bend body for h > 0; works on floats and on _Dual values. Returns (x1, px1, turning angle)."""
+    a_sq = 1.0 + TWO * delta + beta0_sq * (delta * delta) - py * py
+    p_long = _sqrt(a_sq - px * px)
+    u0 = 1.0 + h * x0
+    theta = h * length
+    cos_t, sin_t = math.cos(theta), math.sin(theta)
+    shift = u0 - p_long
+    t_val = shift * cos_t + px * sin_t
+    u1 = t_val + _sqrt(t_val * t_val - u0 * u0 + TWO * u0 * p_long)
+    px1 = px * cos_t - shift * sin_t
+    p1 = _sqrt(a_sq - px1 * px1)
+    dphi = _atan2(p1 * px - px1 * p_long, px1 * px + p1 * p_long)
+    return (u1 - 1.0) / h, px1, theta + dphi
+
+
+def rigor_bend_map(vec: npt.NDArray[np.floating], curvature: float, length: float, beta0_sq: float) \
+        -> npt.NDArray[np.floating]:
+    """
+    Exact map of the bend-body Hamiltonian H = delta - (1 + h x) P + h x + h^2 x^2 / 2 (h != 0).
+
+    In the bend plane the particle moves on a circle about the point (u0 - P, px) / h of the local frame; the exit is
+    the intersection with the exit plane. The vertical motion is a drift with the same path length.
+    """
+    sign = 1.0 if curvature > 0.0 else -1.0
+    h = sign * curvature
+    py, delta = vec[IDX_PY], vec[IDX_DELTA]
+    x1, px1, turn = _bend_body(sign * vec[IDX_X], sign * vec[IDX_PX], py, delta, h, length, beta0_sq)
+    out = np.array(vec, dtype=float)
+    out[IDX_X] = sign * x1
+    out[IDX_PX] = sign * px1
+    out[IDX_Y] += py * turn / h
+    out[IDX_Z] += length - (1.0 + beta0_sq * delta) * turn / h
+    return out
+
+
+def rigor_bend_jacobian(vec: npt.NDArray[np.floating], curvature: float, length: float, beta0_sq: float) \
+        -> npt.NDArray[np.floating]:
+    """Jacobian of rigor_bend_map (exact derivative, by forward-mode differentiation of the closed form)."""
+    sign = 1.0 if curvature > 0.0 else -1.0
+    h = sign * curvature
+
+    def seed(value: float, index: int) -> _Dual:
+        d = np.zeros(BEND_VARS)
+        d[index] = 1.0
+        return _Dual(value, d)
+
+    py, delta = seed(vec[IDX_PY], BEND_PY), seed(vec[IDX_DELTA], BEND_DELTA)
+    x1, px1, turn = _bend_body(seed(sign * vec[IDX_X], BEND_X), seed(sign * vec[IDX_PX], BEND_PX), py, delta, h,
+                               length, beta0_sq)
+    y_inc = py * turn / h
+    z_inc = length - (1.0 + beta0_sq * delta) * turn / h
+    jac = np.eye(STATE_DIM)
+    for k, col in enumerate((IDX_X, IDX_PX, IDX_PY, IDX_DELTA)):
+        jac[IDX_X, col] = x1.d[k]
+        jac[IDX_PX, col] = px1.d[k]
+        jac[IDX_Y, col] = y_inc.d[k]
+        jac[IDX_PY, col] = 1.0 if col == IDX_PY else 0.0
+        jac[IDX_Z, col] = z_inc.d[k]
+        jac[IDX_DELTA, col] = 1.0 if col == IDX_DELTA else 0.0
+    if sign < 0.0:
+        # The mirror (x, px) -> (-x, -px) flips the signs of the corresponding rows and columns: J = m J' m
+        mirror = np.ones(STATE_DIM)
+        mirror[[IDX_X, IDX_PX]] = -1.0
+        jac = mirror[:, np.newaxis] * jac * mirror[np.newaxis, :]
     return jac
 
 
@@ -164,13 +291,14 @@ def rigor_step(
     Returns:
         The final vector and the step Jacobian (identity if it was not requested).
     """
-    if curvature != 0.0:
-        raise NotImplementedError('The bend body is not implemented yet.')
     eye = np.eye(STATE_DIM)
 
     def body(v, length):
-        jac = rigor_drift_jacobian(v, length, beta0_sq) if want_jacobian else eye
-        return rigor_drift_map(v, length, beta0_sq), jac
+        if curvature == 0.0:
+            jac = rigor_drift_jacobian(v, length, beta0_sq) if want_jacobian else eye
+            return rigor_drift_map(v, length, beta0_sq), jac
+        jac = rigor_bend_jacobian(v, curvature, length, beta0_sq) if want_jacobian else eye
+        return rigor_bend_map(v, curvature, length, beta0_sq), jac
 
     def kick(v, length):
         force = field(v[IDX_X], v[IDX_Y])

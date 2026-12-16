@@ -168,3 +168,12 @@ egret::Dipole::radiation_integrals(const Coordinate &cood0, const Envelope &evlp
                                            dz);
     return std::make_tuple(I2, I4, I5u, I5v, I4u, I4v);
 }
+
+egret::util::RigorForce egret::Dipole::rigor_field(const double x, const double y) const noexcept(false) {
+    util::RigorForce force;
+    force.fx = -k1_ * x;
+    force.fy = k1_ * y;
+    force.gxx = -k1_;
+    force.gyy = k1_;
+    return force;
+}

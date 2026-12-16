@@ -216,13 +216,6 @@ def test_thick_steering_gives_total_kick_and_exact_drift(backend):
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
-def test_dipole_is_not_implemented_yet(backend):
-    elem = configure(backend.Dipole("B", 0.5, 0.05))
-    with pytest.raises((NotImplementedError, RuntimeError)):
-        elem.map_vector(VECTOR, STEP)
-
-
-@pytest.mark.parametrize("backend", BACKENDS)
 def test_lattice_of_straight_elements_with_offsets(backend):
     """A lattice with offsets tracks consistently with its transfer matrix under canonical_rigor."""
     quad = backend.Quadrupole("Q", 0.5, 1.5, dx=1.0e-4, dy=-2.0e-4, ds=0.02)

@@ -78,6 +78,31 @@ namespace egret::util {
     egret::Matrix6d rigor_drift_jacobian(const egret::Vector6d &vec, double length, double beta0_sq) noexcept;
 
     /**
+     * @brief Exact map of the bend-body Hamiltonian H = delta - (1 + h x) P + h x + h^2 x^2 / 2 (h != 0).
+     *
+     * In the bend plane the particle moves on a circle about the point (u0 - P, px) / h of the local frame; the exit
+     * is the intersection with the exit plane. The vertical motion is a drift with the same path length.
+     * @param vec Canonical vector at the entrance.
+     * @param curvature Curvature h [1/m], not zero.
+     * @param length Arc length of the reference path [m].
+     * @param beta0_sq Square of the reference velocity in units of c.
+     * @return Canonical vector at the exit. NaN components if the particle is lost.
+     */
+    egret::Vector6d rigor_bend_map(const egret::Vector6d &vec, double curvature, double length,
+                                   double beta0_sq) noexcept;
+
+    /**
+     * @brief Jacobian of rigor_bend_map (exact derivative, by forward-mode differentiation of the closed form).
+     * @param vec Canonical vector at the entrance.
+     * @param curvature Curvature h [1/m], not zero.
+     * @param length Arc length of the reference path [m].
+     * @param beta0_sq Square of the reference velocity in units of c.
+     * @return 6 x 6 Jacobian.
+     */
+    egret::Matrix6d rigor_bend_jacobian(const egret::Vector6d &vec, double curvature, double length,
+                                        double beta0_sq) noexcept;
+
+    /**
      * @brief Thin kick (px, py) += weight * F(x, y).
      * @param vec Canonical vector.
      * @param force Force and gradient at (x, y).
