@@ -28,6 +28,7 @@ from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
+from .rigor_util import RigorForce
 from .linear_magnet_util import STATE_DIM, PlaneStrength, linear_magnet_map, rotation6
 import numpy as np
 import numpy.typing as npt
@@ -215,6 +216,22 @@ class Quadrupole(QuadruopoleABC, Element):
         '''
         force_x, force_y = self._steering_force()
         return PlaneStrength(k=self._k1, f=force_x), PlaneStrength(k=-self._k1, f=force_y)
+
+    def _rigor_field(self, x: float, y: float) -> RigorForce:
+        '''
+        Quadrupole force with the constant steering force, in the element frame.
+
+        In the frame rotated by the tilt, u = R (x, y), the force is diag(-k, k) u + f; it is rotated back by R^T.
+        '''
+        strength_x, strength_y = self._plane_strengths()
+        cos_tilt, sin_tilt = np.cos(self._tilt), np.sin(self._tilt)
+        rot = np.array([[cos_tilt, sin_tilt], [-sin_tilt, cos_tilt]])
+        pos_u = rot @ np.array([x, y])
+        force_u = np.array([-strength_x.k * pos_u[0] + strength_x.f, -strength_y.k * pos_u[1] + strength_y.f])
+        force_xy = rot.T @ force_u
+        grad = rot.T @ np.diag([-strength_x.k, -strength_y.k]) @ rot
+        return RigorForce(fx=float(force_xy[0]), fy=float(force_xy[1]), gxx=float(grad[0, 0]), gxy=float(grad[0, 1]),
+                          gyy=float(grad[1, 1]))
 
     def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''

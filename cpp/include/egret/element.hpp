@@ -37,6 +37,7 @@
 #include "egret/envelopearray.hpp"
 #include "egret/dispersion.hpp"
 #include "egret/dispersionarray.hpp"
+#include "egret/rigor_util.hpp"
 #include "egret/state.hpp"
 
 namespace egret {
@@ -151,6 +152,63 @@ protected:
     /// @brief Element-frame transfer matrices of a leaf for the canonical2 tracking method. Leaf classes override it.
     virtual std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
     canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, double ds, bool endpoint) const
+        noexcept(false);
+
+    /// @brief Result of one integration step of the canonical_rigor tracking method.
+    struct RigorStep {
+        /// Canonical vector after the step
+        egret::Vector6d vec{egret::Vector6d::Zero()};
+        /// Step Jacobian (identity if it was not requested)
+        egret::Matrix6d tmat{egret::Matrix6d::Identity()};
+    };
+
+    /// @brief Curvature h [1/m] of the reference path in the element (0 except for a bend).
+    virtual double rigor_curvature() const noexcept {
+        return 0.0;
+    }
+
+    /// @brief Transverse force F = -grad V per unit length (and its gradient) at (x, y), in the element frame.
+    /// @param x Horizontal position [m]
+    /// @param y Vertical position [m]
+    /// @return Force and gradient; zero in the base class.
+    virtual util::RigorForce rigor_field(double x, double y) const noexcept(false);
+
+    /// @brief Whether the canonical_rigor tracking method is implemented for this leaf class.
+    virtual bool rigor_supported() const noexcept {
+        return true;
+    }
+
+    /// @brief Whether a zero-length element still applies its field as a single thin kick.
+    virtual bool rigor_acts_on_zero_length() const noexcept {
+        return false;
+    }
+
+    /// @brief Single thin kick (weight 1) of the transverse force, used by zero-length elements.
+    RigorStep rigor_thin_kick(const egret::Vector6d &vec, bool want_jacobian) const noexcept(false);
+
+    /// @brief One step of the canonical_rigor tracking with the integration method of this element.
+    /// @param vec Canonical vector at the start of the step
+    /// @param ds Step length [m]
+    /// @param beta0_sq Square of the reference velocity
+    /// @param want_jacobian Compute the step Jacobian if true
+    /// @return Final vector and Jacobian
+    RigorStep rigor_step(const egret::Vector6d &vec, double ds, double beta0_sq, bool want_jacobian) const
+        noexcept(false);
+
+    /// @brief Canonical map of a leaf for the canonical_rigor tracking method.
+    egret::Vector6d rigor_map_vector(const egret::Vector6d &vec0, double ds) const noexcept(false);
+
+    /// @brief Canonical map array of a leaf for the canonical_rigor tracking method.
+    egret::Matrix6Xd rigor_map_vector_array(const egret::Vector6d &vec0, double ds, bool endpoint) const
+        noexcept(false);
+
+    /// @brief Element-frame transfer matrix of a leaf for the canonical_rigor tracking method.
+    egret::Matrix6d rigor_local_transfer_matrix(const std::optional<Coordinate> &cood_local, double ds) const
+        noexcept(false);
+
+    /// @brief Element-frame transfer matrices of a leaf for the canonical_rigor tracking method.
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+    rigor_local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, double ds, bool endpoint) const
         noexcept(false);
 
 public:

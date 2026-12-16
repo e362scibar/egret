@@ -27,6 +27,7 @@ from .envelope import Envelope
 from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
+from .rigor_util import RigorForce, ZERO_FORCE, rigor_step, rigor_thin_kick, step_count
 from .drift_util import drift_map, drift_jacobian, IDX_DELTA, IDX_Z, STATE_DIM, ZERO_VECTOR
 import numpy as np
 import numpy.typing as npt
@@ -422,12 +423,125 @@ class Element(ElementABC, Object):
             cood, _, _ = elem.transfer(cood, None, None, ds)
         return self._to_parent_frame(tmat)
 
-    def _check_tracking_method_implemented(self, name: str) -> None:
+    def _rigor_curvature(self) -> float:
         '''
-        Raise if the tracking method of this element has no implementation of the given leaf function yet.
+        Curvature h [1/m] of the reference path in the element (0 except for a bend).
         '''
-        if self._tracking_method == 'canonical_rigor':
-            raise NotImplementedError(f'{name}: the canonical_rigor tracking method is not implemented yet.')
+        return 0.0
+
+    def _rigor_field(self, x: float, y: float) -> RigorForce:
+        '''
+        Transverse force F = -grad V per unit length (and its gradient) at (x, y) in the element frame.
+        Zero in the base class; leaf classes override it.
+        '''
+        return ZERO_FORCE
+
+    def _rigor_supported(self) -> bool:
+        '''
+        Whether the canonical_rigor tracking method is implemented for this leaf class.
+        '''
+        return True
+
+    def _rigor_acts_on_zero_length(self) -> bool:
+        '''
+        Whether a zero-length element still applies its field as a single thin kick.
+        '''
+        return False
+
+    def _rigor_beta0_sq(self) -> float:
+        '''
+        Square of the reference velocity, 1 - 1 / gamma0^2 (1 if the beam energy is unset).
+        '''
+        return 1.0 - self.phase_slip
+
+    def _rigor_check_supported(self, name: str) -> None:
+        '''
+        Raise if the canonical_rigor tracking method is not implemented for this leaf class.
+        '''
+        if not self._rigor_supported():
+            raise NotImplementedError(
+                f'{name}: the canonical_rigor tracking method is not implemented for {self._name} yet.')
+
+    def _rigor_step(self, vec: npt.NDArray[np.floating], ds: float, beta0_sq: float, want_jacobian: bool) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        One canonical_rigor step with the integration method of this element.
+        '''
+        return rigor_step(vec, ds, beta0_sq, want_jacobian, self._integration_method, self._rigor_curvature(),
+                          self._rigor_field)
+
+    def _rigor_map_vector(self, vec0: npt.NDArray[np.floating], ds: float) -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of a leaf for the canonical_rigor tracking method.
+        '''
+        self._rigor_check_supported('map_vector')
+        vec = np.array(vec0, dtype=float)
+        if self._length == 0.:
+            if not self._rigor_acts_on_zero_length():
+                return vec
+            return rigor_thin_kick(vec, self._rigor_field, False)[0]
+        beta0_sq = self._rigor_beta0_sq()
+        n_step = step_count(self._length, ds)
+        step = self._length / n_step
+        for _ in range(n_step):
+            vec = self._rigor_step(vec, step, beta0_sq, False)[0]
+        return vec
+
+    def _rigor_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float, endpoint: bool) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array of a leaf for the canonical_rigor tracking method, shape (6, N).
+        '''
+        self._rigor_check_supported('map_vector_array')
+        beta0_sq = self._rigor_beta0_sq()
+        s_ary = self.s_array(ds, endpoint)
+        vec = np.array(vec0, dtype=float)
+        if self._length == 0. and self._rigor_acts_on_zero_length():
+            vec = rigor_thin_kick(vec, self._rigor_field, False)[0]
+        out = np.empty((STATE_DIM, len(s_ary)))
+        out[:, 0] = vec
+        for i in range(len(s_ary) - 1):
+            vec = self._rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, False)[0]
+            out[:, i + 1] = vec
+        return out
+
+    def _rigor_local_transfer_matrix(self, cood0: Coordinate | None, ds: float) -> npt.NDArray[np.floating]:
+        '''
+        Element-frame transfer matrix of a leaf for the canonical_rigor tracking method.
+        '''
+        self._rigor_check_supported('_local_transfer_matrix')
+        vec = np.array(cood0.vector if cood0 is not None else np.zeros(STATE_DIM), dtype=float)
+        if self._length == 0.:
+            if not self._rigor_acts_on_zero_length():
+                return np.eye(STATE_DIM)
+            return rigor_thin_kick(vec, self._rigor_field, True)[1]
+        beta0_sq = self._rigor_beta0_sq()
+        n_step = step_count(self._length, ds)
+        step = self._length / n_step
+        tmat = np.eye(STATE_DIM)
+        for _ in range(n_step):
+            vec, tmat_step = self._rigor_step(vec, step, beta0_sq, True)
+            tmat = tmat_step @ tmat
+        return tmat
+
+    def _rigor_local_transfer_matrix_array(self, cood0: Coordinate | None, ds: float, endpoint: bool) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Element-frame transfer matrices of a leaf for the canonical_rigor tracking method, shape (N, 6, 6).
+        '''
+        self._rigor_check_supported('_local_transfer_matrix_array')
+        beta0_sq = self._rigor_beta0_sq()
+        s_ary = self.s_array(ds, endpoint)
+        vec = np.array(cood0.vector if cood0 is not None else np.zeros(STATE_DIM), dtype=float)
+        tmat = np.eye(STATE_DIM)
+        if self._length == 0. and self._rigor_acts_on_zero_length():
+            tmat = rigor_thin_kick(vec, self._rigor_field, True)[1]
+        tmats = [tmat]
+        for i in range(len(s_ary) - 1):
+            vec, tmat_step = self._rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, True)
+            tmat = tmat_step @ tmat
+            tmats.append(tmat)
+        return np.array(tmats), s_ary
 
     def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
@@ -441,7 +555,8 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        self._check_tracking_method_implemented('_local_transfer_matrix')
+        if self._tracking_method == 'canonical_rigor':
+            return self._rigor_local_transfer_matrix(cood0, ds)
         tmat = np.array(self._canonical2_local_transfer_matrix(cood0, ds), dtype=float)
         tmat[IDX_Z, IDX_DELTA] += self.phase_slip * self._length
         return tmat
@@ -461,7 +576,8 @@ class Element(ElementABC, Object):
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
-        self._check_tracking_method_implemented('_local_transfer_matrix_array')
+        if self._tracking_method == 'canonical_rigor':
+            return self._rigor_local_transfer_matrix_array(cood0, ds, endpoint)
         tmat_array, s_array = self._canonical2_local_transfer_matrix_array(cood0, ds, endpoint)
         tmat_array = np.array(tmat_array, dtype=float)
         tmat_array[:, IDX_Z, IDX_DELTA] += self.phase_slip * np.asarray(s_array)
@@ -823,7 +939,8 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the element.
         '''
-        self._check_tracking_method_implemented('map_vector')
+        if self._tracking_method == 'canonical_rigor':
+            return self._rigor_map_vector(vec0, ds)
         out = np.array(self._canonical2_map_vector(vec0, ds), dtype=float)
         out[IDX_Z] += self.phase_slip * self._length * vec0[IDX_DELTA]
         return out
@@ -847,7 +964,8 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N) on the grid of s_array(ds, endpoint).
         '''
-        self._check_tracking_method_implemented('map_vector_array')
+        if self._tracking_method == 'canonical_rigor':
+            return self._rigor_map_vector_array(vec0, ds, endpoint)
         out = np.array(self._canonical2_map_vector_array(vec0, ds, endpoint), dtype=float)
         out[IDX_Z, :] += self.phase_slip * self.s_array(ds, endpoint) * vec0[IDX_DELTA]
         return out

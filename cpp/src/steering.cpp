@@ -94,3 +94,14 @@ egret::Matrix6Xd egret::Steering::canonical2_map_vector_array(const egret::Vecto
     }
     return out;
 }
+
+egret::util::RigorForce egret::Steering::rigor_field(const double x, const double y) const noexcept(false) {
+    (void)x;
+    (void)y;
+    const auto [kx, ky] = tilted_kick();
+    const double inv_length = length_ > 0.0 ? 1.0 / length_ : 1.0;
+    util::RigorForce force;
+    force.fx = kx * inv_length;
+    force.fy = ky * inv_length;
+    return force;
+}

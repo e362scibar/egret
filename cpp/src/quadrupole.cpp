@@ -120,3 +120,23 @@ egret::Matrix6Xd egret::Quadrupole::canonical2_map_vector_array(const egret::Vec
                                                                 const bool endpoint) const noexcept(false) {
     return magnet_map(vec0, Element::s_array(ds, endpoint)).vectors;
 }
+
+egret::util::RigorForce egret::Quadrupole::rigor_field(const double x, const double y) const noexcept(false) {
+    const auto [strength_x, strength_y] = plane_strengths();
+    const double cos_tilt = std::cos(tilt_);
+    const double sin_tilt = std::sin(tilt_);
+    // Rotated frame u = R (x, y); the force is F = R^T (diag(-k, k) u + f)
+    const Eigen::Matrix2d rot = (Eigen::Matrix2d() << cos_tilt, sin_tilt, -sin_tilt, cos_tilt).finished();
+    const Eigen::Vector2d pos_u = rot * Eigen::Vector2d{x, y};
+    const Eigen::Vector2d force_u{-strength_x.k * pos_u(0) + strength_x.f, -strength_y.k * pos_u(1) + strength_y.f};
+    const Eigen::Vector2d force_xy = rot.transpose() * force_u;
+    const Eigen::Matrix2d grad_u = Eigen::Vector2d{-strength_x.k, -strength_y.k}.asDiagonal();
+    const Eigen::Matrix2d grad = rot.transpose() * grad_u * rot;
+    util::RigorForce force;
+    force.fx = force_xy(0);
+    force.fy = force_xy(1);
+    force.gxx = grad(0, 0);
+    force.gxy = grad(0, 1);
+    force.gyy = grad(1, 1);
+    return force;
+}

@@ -236,6 +236,9 @@ public:
     /// @return Final canonical vector.
     egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
+    /// @brief Force and gradient from get_k() (sextupole, octupole, steering coil), in the element frame.
+    egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;
+
     /// @brief Canonical map array along the element in the element frame.
     /// @param vec0 Initial canonical vector.
     /// @param ds Maximum step size [m].

@@ -148,8 +148,8 @@ def test_ring_copy_keeps_the_settings(backend):
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
-def test_canonical_rigor_is_not_implemented_yet(backend):
-    quad = backend.Quadrupole("Q", LENGTH, K1)
-    quad.tracking_method = "canonical_rigor"
+def test_canonical_rigor_of_dipole_is_not_implemented_yet(backend):
+    dipole = backend.Dipole("B", LENGTH, ANGLE)
+    dipole.tracking_method = "canonical_rigor"
     with pytest.raises((RuntimeError, NotImplementedError)):
-        quad.transfer(backend.Coordinate(np.zeros(6)))
+        dipole.transfer(backend.Coordinate(np.zeros(6)))

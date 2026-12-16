@@ -138,7 +138,7 @@ double egret::Element::phase_slip() const noexcept(false) {
  */
 egret::Vector6d egret::Element::map_vector(const egret::Vector6d &vec0, const double ds) const noexcept(false) {
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
-        throw std::runtime_error("Element::map_vector: the canonical_rigor tracking method is not implemented yet.");
+        return rigor_map_vector(vec0, ds);
     }
     egret::Vector6d out = canonical2_map_vector(vec0, ds);
     out(IDX_Z) += phase_slip() * length_ * vec0(IDX_DELTA);
@@ -164,8 +164,7 @@ egret::Vector6d egret::Element::canonical2_map_vector(const egret::Vector6d &vec
 egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, const double ds,
                                                   const bool endpoint) const noexcept(false) {
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
-        throw std::runtime_error(
-            "Element::map_vector_array: the canonical_rigor tracking method is not implemented yet.");
+        return rigor_map_vector_array(vec0, ds, endpoint);
     }
     egret::Matrix6Xd out = canonical2_map_vector_array(vec0, ds, endpoint);
     const double slip = phase_slip();
@@ -278,8 +277,7 @@ egret::Matrix6d egret::Element::transfer_matrix(const std::optional<Coordinate> 
 egret::Matrix6d egret::Element::local_transfer_matrix(const std::optional<Coordinate> &cood_local,
                                                       const double ds) const noexcept(false) {
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
-        throw std::runtime_error(
-            "Element::local_transfer_matrix: the canonical_rigor tracking method is not implemented yet.");
+        return rigor_local_transfer_matrix(cood_local, ds);
     }
     egret::Matrix6d M = canonical2_local_transfer_matrix(cood_local, ds);
     M(IDX_Z, IDX_DELTA) += phase_slip() * length_;
@@ -301,8 +299,7 @@ std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Element::local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, const double ds,
                                             const bool endpoint) const noexcept(false) {
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
-        throw std::runtime_error(
-            "Element::local_transfer_matrix_array: the canonical_rigor tracking method is not implemented yet.");
+        return rigor_local_transfer_matrix_array(cood_local, ds, endpoint);
     }
     auto result = canonical2_local_transfer_matrix_array(cood_local, ds, endpoint);
     const double slip = phase_slip();

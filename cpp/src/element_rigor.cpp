@@ -1,0 +1,258 @@
+/**
+ * @file element_rigor.cpp
+ * @brief Element-level integration of the exact-Hamiltonian (canonical_rigor) tracking.
+ * @author Hirokazu Maesaka
+ * @date 2026
+ */
+// element_rigor.cpp
+//
+// Copyright (C) 2026 Hirokazu Maesaka (RIKEN SPring-8 Center)
+//
+// This file is part of Egret: Engine for General Research in
+// Energetic-beam Tracking.
+//
+// Egret is free software: you can redistribute it and/or modify it
+// under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include <cmath>
+#include <ranges>
+#include <stdexcept>
+
+#include "egret/element.hpp"
+#include "egret/rigor_util.hpp"
+
+namespace eu = egret::util;
+
+namespace {
+
+    constexpr double HALF = 0.5;
+    constexpr double TWO = 2.0;
+    constexpr double RK4_OUTER_WEIGHT = 1.0 / 6.0;
+    constexpr double RK4_INNER_WEIGHT = 2.0 / 6.0;
+    constexpr double YOSHIDA_EXPONENT = 1.0 / 3.0;
+
+} // namespace
+
+egret::util::RigorForce egret::Element::rigor_field(const double x, const double y) const noexcept(false) {
+    (void)x;
+    (void)y;
+    return {};
+}
+
+/**
+ * @brief Single thin kick of the transverse force (weight 1) used by zero-length elements.
+ */
+egret::Element::RigorStep egret::Element::rigor_thin_kick(const egret::Vector6d &vec, const bool want_jacobian) const
+    noexcept(false) {
+    const eu::RigorForce force = rigor_field(vec(IDX_X), vec(IDX_Y));
+    RigorStep out;
+    out.vec = eu::rigor_kick_map(vec, force, 1.0);
+    if (want_jacobian) {
+        out.tmat = eu::rigor_kick_jacobian(force, 1.0);
+    }
+    return out;
+}
+
+/**
+ * @brief One step of the canonical_rigor tracking.
+ *
+ * The symplectic methods compose the exact drift (or, for h != 0, the exact bend body) with thin kicks of the
+ * transverse force; the midpoint and RK4 methods integrate the full equations of motion. For the latter the Jacobian
+ * is that of the second-order symplectic step evaluated at the start of the step (an approximation).
+ */
+egret::Element::RigorStep egret::Element::rigor_step(const egret::Vector6d &vec, const double ds, const double beta0_sq,
+                                                     const bool want_jacobian) const noexcept(false) {
+    const double curvature = rigor_curvature();
+    if (curvature != 0.0) {
+        throw std::runtime_error("Element::rigor_step: the bend body is not implemented yet.");
+    }
+    const auto field_at = [this](const egret::Vector6d &v) {
+        return rigor_field(v(IDX_X), v(IDX_Y));
+    };
+    const auto body = [beta0_sq, want_jacobian](const egret::Vector6d &v, const double length) {
+        RigorStep out;
+        out.vec = eu::rigor_drift_map(v, length, beta0_sq);
+        if (want_jacobian) {
+            out.tmat = eu::rigor_drift_jacobian(v, length, beta0_sq);
+        }
+        return out;
+    };
+    const auto kick = [&field_at, want_jacobian](const egret::Vector6d &v, const double length) {
+        const eu::RigorForce force = field_at(v);
+        RigorStep out;
+        out.vec = eu::rigor_kick_map(v, force, length);
+        if (want_jacobian) {
+            out.tmat = eu::rigor_kick_jacobian(force, length);
+        }
+        return out;
+    };
+    // Second-order symplectic step: half body, full kick at the midpoint, half body
+    const auto symplectic2 = [&body, &kick, want_jacobian](const egret::Vector6d &v, const double length) {
+        const RigorStep b1 = body(v, HALF * length);
+        const RigorStep k = kick(b1.vec, length);
+        const RigorStep b2 = body(k.vec, HALF * length);
+        RigorStep out;
+        out.vec = b2.vec;
+        if (want_jacobian) {
+            out.tmat = b2.tmat * k.tmat * b1.tmat;
+        }
+        return out;
+    };
+    const auto rhs = [this, curvature, beta0_sq, &field_at](const egret::Vector6d &v) {
+        return eu::rigor_rhs(v, curvature, field_at(v), beta0_sq);
+    };
+    switch (integration_method_) {
+        case IntegrationMethod::SYMPLECTIC1: {
+            const RigorStep k = kick(vec, ds);
+            const RigorStep b = body(k.vec, ds);
+            RigorStep out;
+            out.vec = b.vec;
+            if (want_jacobian) {
+                out.tmat = b.tmat * k.tmat;
+            }
+            return out;
+        }
+        case IntegrationMethod::SYMPLECTIC2:
+            return symplectic2(vec, ds);
+        case IntegrationMethod::SYMPLECTIC4: {
+            const double ds_1 = ds / (TWO - std::pow(TWO, YOSHIDA_EXPONENT));
+            const double ds_0 = ds - TWO * ds_1;
+            const RigorStep s1 = symplectic2(vec, ds_1);
+            const RigorStep s2 = symplectic2(s1.vec, ds_0);
+            const RigorStep s3 = symplectic2(s2.vec, ds_1);
+            RigorStep out;
+            out.vec = s3.vec;
+            if (want_jacobian) {
+                out.tmat = s3.tmat * s2.tmat * s1.tmat;
+            }
+            return out;
+        }
+        case IntegrationMethod::MIDPOINT:
+        case IntegrationMethod::RK4: {
+            RigorStep out;
+            if (integration_method_ == IntegrationMethod::MIDPOINT) {
+                const egret::Vector6d k1 = rhs(vec);
+                out.vec = vec + ds * rhs(vec + HALF * ds * k1);
+            } else {
+                const egret::Vector6d k1 = rhs(vec);
+                const egret::Vector6d k2 = rhs(vec + HALF * ds * k1);
+                const egret::Vector6d k3 = rhs(vec + HALF * ds * k2);
+                const egret::Vector6d k4 = rhs(vec + ds * k3);
+                out.vec = vec + ds * (RK4_OUTER_WEIGHT * (k1 + k4) + RK4_INNER_WEIGHT * (k2 + k3));
+            }
+            if (want_jacobian) {
+                out.tmat = symplectic2(vec, ds).tmat;
+            }
+            return out;
+        }
+        default:
+            throw std::runtime_error("Element::rigor_step: unknown integration method.");
+    }
+}
+
+egret::Vector6d egret::Element::rigor_map_vector(const egret::Vector6d &vec0, const double ds) const noexcept(false) {
+    if (!rigor_supported()) {
+        throw std::runtime_error("Element::map_vector: the canonical_rigor tracking method is not implemented for " +
+                                 name_ + " yet.");
+    }
+    const double beta0_sq = 1.0 - phase_slip();
+    if (length_ == 0.0) {
+        if (!rigor_acts_on_zero_length()) {
+            return vec0;
+        }
+        return rigor_thin_kick(vec0, false).vec;
+    }
+    egret::Vector6d vec = vec0;
+    const std::size_t n_step = eu::step_count(length_, ds);
+    const double step = length_ / static_cast<double>(n_step);
+    for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
+        (void)i;
+        vec = rigor_step(vec, step, beta0_sq, false).vec;
+    }
+    return vec;
+}
+
+egret::Matrix6Xd egret::Element::rigor_map_vector_array(const egret::Vector6d &vec0, const double ds,
+                                                        const bool endpoint) const noexcept(false) {
+    if (!rigor_supported()) {
+        throw std::runtime_error(
+            "Element::map_vector_array: the canonical_rigor tracking method is not implemented for " + name_ + " yet.");
+    }
+    const double beta0_sq = 1.0 - phase_slip();
+    const Eigen::ArrayXd s_ary = s_array(ds, endpoint);
+    egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
+    egret::Vector6d vec = vec0;
+    if (length_ == 0.0 && rigor_acts_on_zero_length()) {
+        vec = rigor_thin_kick(vec0, false).vec;
+    }
+    out.col(0) = vec;
+    for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
+        vec = rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, false).vec;
+        out.col(i + 1) = vec;
+    }
+    return out;
+}
+
+egret::Matrix6d egret::Element::rigor_local_transfer_matrix(const std::optional<Coordinate> &cood_local,
+                                                            const double ds) const noexcept(false) {
+    if (!rigor_supported()) {
+        throw std::runtime_error(
+            "Element::local_transfer_matrix: the canonical_rigor tracking method is not implemented for " + name_ +
+            " yet.");
+    }
+    const double beta0_sq = 1.0 - phase_slip();
+    egret::Vector6d vec = cood_local ? cood_local->vector() : egret::Vector6d::Zero().eval();
+    if (length_ == 0.0) {
+        if (!rigor_acts_on_zero_length()) {
+            return egret::Matrix6d::Identity();
+        }
+        return rigor_thin_kick(vec, true).tmat;
+    }
+    egret::Matrix6d tmat = egret::Matrix6d::Identity();
+    const std::size_t n_step = eu::step_count(length_, ds);
+    const double step = length_ / static_cast<double>(n_step);
+    for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
+        (void)i;
+        const RigorStep result = rigor_step(vec, step, beta0_sq, true);
+        vec = result.vec;
+        tmat = result.tmat * tmat;
+    }
+    return tmat;
+}
+
+std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+egret::Element::rigor_local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, const double ds,
+                                                  const bool endpoint) const noexcept(false) {
+    if (!rigor_supported()) {
+        throw std::runtime_error(
+            "Element::local_transfer_matrix_array: the canonical_rigor tracking method is not implemented for " +
+            name_ + " yet.");
+    }
+    const double beta0_sq = 1.0 - phase_slip();
+    const Eigen::ArrayXd s_ary = s_array(ds, endpoint);
+    egret::Vector6d vec = cood_local ? cood_local->vector() : egret::Vector6d::Zero().eval();
+    egret::Matrix6d tmat = egret::Matrix6d::Identity();
+    if (length_ == 0.0 && rigor_acts_on_zero_length()) {
+        tmat = rigor_thin_kick(vec, true).tmat;
+    }
+    std::vector<egret::Matrix6d> tmat_list;
+    tmat_list.reserve(static_cast<std::size_t>(s_ary.size()));
+    tmat_list.push_back(tmat);
+    for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
+        const RigorStep result = rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, true);
+        vec = result.vec;
+        tmat = result.tmat * tmat;
+        tmat_list.push_back(tmat);
+    }
+    return std::make_tuple(tmat_list, s_ary);
+}

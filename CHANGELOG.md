@@ -19,6 +19,14 @@ history and tags; commit hashes are given in parentheses.
   second-order tracking. Leaf classes now implement `canonical2_map_vector(_array)` and
   `canonical2_local_transfer_matrix(_array)` (Python: `_canonical2_*`), and `Element` dispatches on the tracking method.
   Custom leaf subclasses that overrode `map_vector(_array)` should override the `canonical2_*` hooks instead.
+- `canonical_rigor` tracking for the straight elements (`Drift`, `Steering`, `Quadrupole`, `Sextupole`, `Octupole`):
+  the equations of motion of the exact Hamiltonian `H = delta - P + V(x, y)` with
+  `P = sqrt(1 + 2 delta + beta0^2 delta^2 - px^2 - py^2)` (beta0 from the beam energy) are integrated numerically for
+  every element, linear ones included, with the integration method of the element. The symplectic methods compose the
+  exact drift with thin kicks of the transverse force (drift-kick-drift for `symplectic2`, Yoshida for
+  `symplectic4`); `midpoint` and `rk4` integrate the full equations of motion and use the Jacobian of the
+  second-order symplectic step as an approximation. Leaf classes provide the force through `rigor_field(x, y)`
+  (C++) / `_rigor_field` (Python). `Dipole` is not implemented yet and raises.
 - `canonical2` now honors beta0 when a beam energy is set: the longitudinal phase slip
   `z' = (1 - beta0^2) delta = delta / gamma0^2` (Hamiltonian term `-(beta0^2 - 1) delta^2 / 2`) is added in the
   `Element` dispatch for every leaf (maps, transfer matrices, and their arrays; `Element.phase_slip`). It is zero when

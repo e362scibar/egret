@@ -211,6 +211,12 @@ class Dipole(DipoleABC, Element):
         strength_x, strength_y = self._plane_strengths(vec0[5])
         return linear_magnet_map(vec0, s, strength_x, strength_y)
 
+    def _rigor_supported(self) -> bool:
+        '''
+        The canonical_rigor tracking of the dipole is not implemented yet.
+        '''
+        return False
+
     def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the dipole element.

@@ -33,6 +33,7 @@
 
 #include "egret/drift_util.hpp"
 #include "egret/linear_magnet_util.hpp"
+#include "egret/rigor_util.hpp"
 
 namespace eu = egret::util;
 
@@ -73,20 +74,6 @@ namespace {
         vec1(egret::IDX_X) += vec0(egret::IDX_X);
         vec1(egret::IDX_Y) += vec0(egret::IDX_Y);
         return {vec1, map.jacobian};
-    }
-
-    /**
-     * @brief Number of equal steps that Element::s_array(length, ds, true) uses to cover the element.
-     * @param length Element length [m].
-     * @param ds Maximum step size [m].
-     * @return Number of steps; zero for a zero-length element.
-     */
-    std::size_t step_count(const double length, const double ds) noexcept {
-        const double abs_len = std::abs(length);
-        if (abs_len == 0.0) {
-            return 0;
-        }
-        return static_cast<std::size_t>(std::ceil(abs_len / std::abs(ds)));
     }
 
 } // namespace
@@ -198,7 +185,7 @@ egret::Matrix6d egret::NonlinearMultipole::canonical2_local_transfer_matrix(cons
     // Only the end point is needed, so step through the element without storing the intermediate matrices
     egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
-    const std::size_t n_step = step_count(length_, ds);
+    const std::size_t n_step = eu::step_count(length_, ds);
     const double step = n_step > 0 ? length_ / static_cast<double>(n_step) : 0.0;
     for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
         (void)i;
@@ -226,11 +213,26 @@ egret::Vector6d egret::NonlinearMultipole::canonical2_map_vector(const egret::Ve
     noexcept(false) {
     // Only the end point is needed, so step through the element without storing the intermediate vectors
     egret::Vector6d vec = vec0;
-    const std::size_t n_step = step_count(length_, ds);
+    const std::size_t n_step = eu::step_count(length_, ds);
     const double step = n_step > 0 ? length_ / static_cast<double>(n_step) : 0.0;
     for (const auto i : std::views::iota(std::size_t{0}, n_step)) {
         (void)i;
         vec = (this->*step_method_)(vec, step, false).second;
     }
     return vec;
+}
+
+egret::util::RigorForce egret::NonlinearMultipole::rigor_field(const double x, const double y) const noexcept(false) {
+    egret::Vector6d vec = egret::Vector6d::Zero();
+    vec(egret::IDX_X) = x;
+    vec(egret::IDX_Y) = y;
+    const auto [k0, k1] = get_k(Coordinate(vec));
+    // The kick per length is dpx + i dpy = -k0 - k1 (dx - i dy) about the point (x, y)
+    util::RigorForce force;
+    force.fx = -k0.real();
+    force.fy = -k0.imag();
+    force.gxx = -k1.real();
+    force.gxy = -k1.imag();
+    force.gyy = k1.real();
+    return force;
 }

@@ -28,6 +28,7 @@ from .dispersion import Dispersion
 from .coordinatearray import CoordinateArray
 from .envelopearray import EnvelopeArray
 from .dispersionarray import DispersionArray
+from .rigor_util import RigorForce
 import numpy as np
 import numpy.typing as npt
 from typing import Callable, Tuple
@@ -191,6 +192,17 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         Local strengths at a canonical vector.
         '''
         return self.get_k(Coordinate(vec))
+
+    def _rigor_field(self, x: float, y: float) -> RigorForce:
+        '''
+        Force and gradient from get_k() (sextupole, octupole, steering coil), in the element frame.
+
+        The kick per length is dpx + j dpy = -k0 - k1 (dx - j dy) about the point (x, y).
+        '''
+        vec = np.zeros(STATE_DIM)
+        vec[0], vec[2] = x, y
+        k0, k1 = self._k_at(vec)
+        return RigorForce(fx=-k0.real, fy=-k0.imag, gxx=-k1.real, gxy=-k1.imag, gyy=k1.real)
 
     def step_by_midpoint_method(self, vec0: npt.NDArray[np.floating], ds: float, tmatflag: bool = True) \
         -> Tuple[npt.NDArray[np.floating] | None, npt.NDArray[np.floating]]:

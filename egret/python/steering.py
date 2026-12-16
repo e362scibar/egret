@@ -28,6 +28,7 @@ from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
+from .rigor_util import RigorForce
 import numpy as np
 import numpy.typing as npt
 from typing import Tuple
@@ -127,6 +128,20 @@ class Steering(SteeringABC, Element):
         '''
         cosphi, sinphi = np.cos(self.tilt), np.sin(self.tilt)
         return (cosphi * self.kick_x - sinphi * self.kick_y, sinphi * self.kick_x + cosphi * self.kick_y)
+
+    def _rigor_field(self, x: float, y: float) -> RigorForce:
+        '''
+        Constant kick force (kick / length; the whole kick for a zero-length magnet) in the element frame.
+        '''
+        kick_x, kick_y = self._tilted_kick()
+        inv_length = 1. / self._length if self._length > 0. else 1.
+        return RigorForce(fx=kick_x * inv_length, fy=kick_y * inv_length)
+
+    def _rigor_acts_on_zero_length(self) -> bool:
+        '''
+        A zero-length steering magnet applies its kick as a thin kick.
+        '''
+        return True
 
     def _fraction(self, s: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         '''

@@ -198,6 +198,11 @@ public:
      */
     egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
+    /// @brief The canonical_rigor tracking of the dipole is not implemented yet.
+    bool rigor_supported() const noexcept override {
+        return false;
+    }
+
     /**
      * @brief Canonical map array along the dipole.
      * @param vec0 Initial canonical vector
