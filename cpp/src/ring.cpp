@@ -64,6 +64,20 @@ egret::Ring::Ring(const std::string &name, const std::vector<std::shared_ptr<Ele
         elements_->push_back(elem->clone());
     }
     set_indices();
+    set_beam_energy(energy);
+}
+
+/**
+ * @brief Set the beam energy of the ring and all its elements.
+ * @param energy Beam energy [eV]; a Ring always has an energy.
+ * @throws std::invalid_argument if the energy is unset.
+ */
+void egret::Ring::set_beam_energy(const std::optional<double> energy) {
+    if (!energy) {
+        throw std::invalid_argument("Ring::set_beam_energy: a ring requires a beam energy.");
+    }
+    Element::set_beam_energy(energy);
+    energy_ = *energy;
 }
 
 /**
@@ -73,6 +87,8 @@ egret::Ring::Ring(const std::string &name, const std::vector<std::shared_ptr<Ele
 std::shared_ptr<egret::Element> egret::Ring::clone() const noexcept(false) {
     auto newring = std::make_shared<Ring>(name_, *elements_, energy_, info_);
     newring->integration_method_ = integration_method_;
+    newring->tracking_method_ = tracking_method_;
+    newring->beam_energy_ = beam_energy_;
     newring->cood0_ = cood0_;
     newring->evlp0_ = evlp0_;
     newring->disp0_ = disp0_;

@@ -141,7 +141,7 @@ class Octupole(NonlinearMultipole):
         Returns:
             Octupole: Copied octupole instance.
         '''
-        return self._with_integration_method(Octupole(self.instance.name, self.instance.length,
+        return self._with_tracking_settings(Octupole(self.instance.name, self.instance.length,
             self.instance.k3, self.instance.k1, self.instance.tilt_quad,
             self.instance.kick_x, self.instance.kick_y,
             self.instance.dx, self.instance.dy, self.instance.ds,

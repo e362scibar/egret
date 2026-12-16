@@ -56,6 +56,50 @@ class Element(Object):
 
     @property
     @abstractmethod
+    def tracking_method(self) -> str:
+        '''
+        Tracking method ('canonical2' or 'canonical_rigor') of the element.
+        '''
+        pass
+
+    @abstractmethod
+    def set_tracking_method(self, method: str) -> None:
+        '''
+        Set the tracking method of this element and, for a composite element, of all its descendants.
+
+        Args:
+            method str: Tracking method ('canonical2' or 'canonical_rigor').
+        '''
+        pass
+
+    @property
+    @abstractmethod
+    def beam_energy(self) -> float | None:
+        '''
+        Beam energy [eV] used to derive beta0 for the canonical_rigor tracking method; None means beta0 = 1.
+        '''
+        pass
+
+    @abstractmethod
+    def set_beam_energy(self, energy: float | None) -> None:
+        '''
+        Set the beam energy of this element and, for a composite element, of all its descendants.
+
+        Args:
+            energy float | None: Beam energy [eV], or None for beta0 = 1.
+        '''
+        pass
+
+    @property
+    @abstractmethod
+    def beta0(self) -> float:
+        '''
+        Velocity of the reference particle in units of c, derived from the beam energy (1 if it is unset).
+        '''
+        pass
+
+    @property
+    @abstractmethod
     def length(self) -> float:
         '''
         Length of the element [m].

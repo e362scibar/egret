@@ -94,7 +94,7 @@ class Sextupole(SextupoleABC, NonlinearMultipole):
         Returns:
             Sextupole: Copied sextupole instance.
         '''
-        return self._with_integration_method(Sextupole(self.instance.name, self.instance.length,
+        return self._with_tracking_settings(Sextupole(self.instance.name, self.instance.length,
             self.instance.k2, self.instance.kick_x, self.instance.kick_y,
             self.instance.dx, self.instance.dy, self.instance.ds,
             self.instance.tilt, self.instance.info))

@@ -54,10 +54,10 @@ class Drift(DriftABC, Element):
         Returns:
             Drift: A copy of the element.
         '''
-        return self._with_integration_method(Drift(self._name, self._length, self._dx, self._dy, self._ds,
+        return self._with_tracking_settings(Drift(self._name, self._length, self._dx, self._dy, self._ds,
                      self._tilt, self._info))
 
-    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the drift map) of the element.
 
@@ -70,7 +70,7 @@ class Drift(DriftABC, Element):
         '''
         return Drift.transfer_matrix_from_length(self._length, None if cood0 is None else cood0.vector)
 
-    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _canonical2_local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the element.
@@ -86,7 +86,7 @@ class Drift(DriftABC, Element):
         '''
         return Drift.transfer_matrix_array_from_length(self._length, ds, endpoint, None if cood0 is None else cood0.vector)
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the drift.
 
@@ -99,7 +99,7 @@ class Drift(DriftABC, Element):
         '''
         return drift_map(self._length, vec0)
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the drift.
 

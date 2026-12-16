@@ -51,6 +51,12 @@ public:
     //! Integration methods
     enum IntegrationMethod { MIDPOINT = 0, RK4 = 1, SYMPLECTIC1 = 2, SYMPLECTIC2 = 3, SYMPLECTIC4 = 4 };
 
+    //! Tracking methods: strict second-order Hamiltonian or exact (rigorous) Hamiltonian
+    enum class TrackingMethod { CANONICAL2 = 0, CANONICAL_RIGOR = 1 };
+
+    //! Electron rest energy in eV
+    static constexpr double ELECTRON_REST_ENERGY_EV = 510998.95;
+
 protected:
     //! Length of the element
     double length_;
@@ -62,6 +68,10 @@ protected:
     std::string info_;
     //! Integration method used by the tracking functions (set recursively for composite elements)
     IntegrationMethod integration_method_{IntegrationMethod::SYMPLECTIC4};
+    //! Tracking method (set recursively for composite elements)
+    TrackingMethod tracking_method_{TrackingMethod::CANONICAL2};
+    //! Beam energy in eV (set recursively for composite elements); unset means beta0 = 1
+    std::optional<double> beam_energy_{std::nullopt};
     //! Vector of child elements (for composite elements)
     std::optional<std::vector<std::shared_ptr<Element>>> elements_{std::nullopt};
     //! indices
@@ -127,6 +137,22 @@ protected:
      */
     egret::Matrix6d to_parent_frame(const egret::Matrix6d &M) const noexcept;
 
+    /// @brief Canonical map of a leaf element for the canonical2 tracking method. Leaf classes override it.
+    virtual egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds) const noexcept(false);
+
+    /// @brief Canonical map array of a leaf element for the canonical2 tracking method. Leaf classes override it.
+    virtual egret::Matrix6Xd canonical2_map_vector_array(const egret::Vector6d &vec0, double ds, bool endpoint) const
+        noexcept(false);
+
+    /// @brief Element-frame transfer matrix of a leaf for the canonical2 tracking method. Leaf classes override it.
+    virtual egret::Matrix6d canonical2_local_transfer_matrix(const std::optional<Coordinate> &cood_local,
+                                                             double ds) const noexcept(false);
+
+    /// @brief Element-frame transfer matrices of a leaf for the canonical2 tracking method. Leaf classes override it.
+    virtual std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+    canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, double ds, bool endpoint) const
+        noexcept(false);
+
 public:
     /// @brief Integration method used by the tracking and transfer-matrix functions of this element.
     /// @return Integration method. For a composite element, the value last given to set_integration_method().
@@ -138,6 +164,38 @@ public:
     /// @param method New integration method
     /// @note Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring::update() again.
     virtual void set_integration_method(IntegrationMethod method);
+
+    /// @brief Tracking method of this element.
+    /// @return Tracking method. For a composite element, the value last given to set_tracking_method().
+    TrackingMethod tracking_method() const noexcept {
+        return tracking_method_;
+    }
+
+    /// @brief Set the tracking method of this element and, for a composite element, of all its descendants.
+    /// @param method New tracking method
+    /// @note Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring::update() again.
+    virtual void set_tracking_method(TrackingMethod method);
+
+    /// @brief Beam energy used to derive beta0 for the rigorous tracking method.
+    /// @return Beam energy [eV], or std::nullopt if unset (beta0 = 1).
+    std::optional<double> beam_energy() const noexcept {
+        return beam_energy_;
+    }
+
+    /// @brief Set the beam energy of this element and, for a composite element, of all its descendants.
+    /// @param energy Beam energy [eV], or std::nullopt for beta0 = 1
+    /// @note Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring::update() again.
+    virtual void set_beam_energy(std::optional<double> energy);
+
+    /// @brief Velocity of the reference particle in units of c, derived from the beam energy.
+    /// @return beta0 = sqrt(1 - 1 / gamma0^2); 1 if the beam energy is unset.
+    /// @throws std::invalid_argument if the beam energy is not larger than the electron rest energy.
+    double beta0() const noexcept(false);
+
+    /// @brief Phase-slip coefficient 1 - beta0^2 = 1 / gamma0^2 (z' = (1 - beta0^2) delta per unit length).
+    /// @return (m_e / E)^2; 0 if the beam energy is unset.
+    /// @throws std::invalid_argument if the beam energy is not larger than the electron rest energy.
+    double phase_slip() const noexcept(false);
 
     /**
      * @brief Construct a new Element object

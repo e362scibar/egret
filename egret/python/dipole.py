@@ -182,7 +182,7 @@ class Dipole(DipoleABC, Element):
         Returns:
             Dipole: Copied dipole element.
         '''
-        return self._with_integration_method(Dipole(self._name, self._length, self._angle, self._k1,
+        return self._with_tracking_settings(Dipole(self._name, self._length, self._angle, self._k1,
                       self._e1, self._e2, self._h1, self._h2,
                       self._dx, self._dy, self._ds, self._tilt, self._info))
 
@@ -211,7 +211,7 @@ class Dipole(DipoleABC, Element):
         strength_x, strength_y = self._plane_strengths(vec0[5])
         return linear_magnet_map(vec0, s, strength_x, strength_y)
 
-    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the dipole element.
 
@@ -225,7 +225,7 @@ class Dipole(DipoleABC, Element):
         vec0 = np.zeros(STATE_DIM) if cood0 is None else cood0.vector
         return self._map_vector(vec0, np.array([self._length]))[1][0]
 
-    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _canonical2_local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the dipole element.
@@ -243,7 +243,7 @@ class Dipole(DipoleABC, Element):
         s = self.s_array(ds, endpoint)
         return self._map_vector(vec0, s)[1], s
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the dipole.
 
@@ -256,7 +256,7 @@ class Dipole(DipoleABC, Element):
         '''
         return self._map_vector(vec0, np.array([self._length]))[0][:, 0]
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the dipole.
 
@@ -309,5 +309,5 @@ class Dipole(DipoleABC, Element):
             raise ValueError(f'Longitudinal position out of range. s={s}, length={self._length}')
         length = self._length - s
         angle = self._angle * length / self._length
-        return self._with_integration_method(Dipole(self._name + f'_part_from_{s:.3f}', length, angle, self._k1, self._e1, self._e2, self._h1, self._h2,
+        return self._with_tracking_settings(Dipole(self._name + f'_part_from_{s:.3f}', length, angle, self._k1, self._e1, self._e2, self._h1, self._h2,
                       self._dx, self._dy, self._ds + s, self._tilt, self._info))

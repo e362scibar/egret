@@ -83,6 +83,7 @@ class Ring(RingABC, Element):
         super().__init__(name, length, angle, 0., 0., 0., info)
         self._elements = copy.deepcopy(elements)
         self._energy = energy
+        self.set_beam_energy(energy)
         self._tune_x = 0.
         self._tune_y = 0.
         self._cood0 = Coordinate()
@@ -94,6 +95,21 @@ class Ring(RingABC, Element):
         self._Jy = 0.
         self._Jz = 0.
         self.set_indices()
+
+    def set_beam_energy(self, energy: float | None) -> None:
+        '''
+        Set the beam energy of the ring and all its elements.
+
+        Args:
+            energy float: Beam energy [eV]. A Ring always has an energy.
+
+        Raises:
+            ValueError: If the energy is None.
+        '''
+        if energy is None:
+            raise ValueError('A ring requires a beam energy.')
+        super().set_beam_energy(energy)
+        self._energy = energy
 
     @property
     def energy(self) -> float:
@@ -179,7 +195,7 @@ class Ring(RingABC, Element):
         Returns:
             Ring: Copy of the ring.
         '''
-        return self._with_integration_method(Ring(self._name, self._elements, self._energy, self._info))
+        return self._with_tracking_settings(Ring(self._name, self._elements, self._energy, self._info))
 
     def update(self, delta: float = 0., ds: float = 0.1) -> bool:
         '''

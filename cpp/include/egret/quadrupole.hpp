@@ -202,7 +202,7 @@ public:
      * @param ds Maximum step size (not used)
      * @return egret::Matrix6d 6x6 transfer matrix
      */
-    egret::Matrix6d local_transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1) const
+    egret::Matrix6d canonical2_local_transfer_matrix(const std::optional<Coordinate> &cood0, double ds = 0.1) const
         noexcept(false) override;
 
     /**
@@ -213,8 +213,8 @@ public:
      * @return Matrices and the positions s (m)
      */
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    local_transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1, bool endpoint = false) const
-        noexcept(false) override;
+    canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood0, double ds = 0.1,
+                                           bool endpoint = false) const noexcept(false) override;
 
     /**
      * @brief Canonical map of the quadrupole.
@@ -222,7 +222,7 @@ public:
      * @param ds Maximum step size (not used)
      * @return egret::Vector6d Canonical vector at the end of the quadrupole
      */
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
+    egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
     /**
      * @brief Canonical map array along the quadrupole.
@@ -231,8 +231,8 @@ public:
      * @param endpoint If true, include the endpoint
      * @return egret::Matrix6Xd Canonical vectors, shape (6, N)
      */
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true) const
-        noexcept(false) override;
+    egret::Matrix6Xd canonical2_map_vector_array(const egret::Vector6d &vec0, double ds = 0.1,
+                                                 bool endpoint = true) const noexcept(false) override;
 
     // Polymorphic clone
     std::shared_ptr<Element> clone() const override {

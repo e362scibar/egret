@@ -168,8 +168,9 @@ egret::NonlinearMultipole::step_by_symplectic4_method(const egret::Vector6d &vec
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-egret::NonlinearMultipole::local_transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
-                                                       const bool endpoint) const noexcept(false) {
+egret::NonlinearMultipole::canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood0,
+                                                                  const double ds, const bool endpoint) const
+    noexcept(false) {
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
     egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
@@ -192,8 +193,8 @@ void egret::NonlinearMultipole::set_integration_method(const IntegrationMethod m
     step_method_ = step_method;
 }
 
-egret::Matrix6d egret::NonlinearMultipole::local_transfer_matrix(const std::optional<Coordinate> &cood0,
-                                                                 const double ds) const noexcept(false) {
+egret::Matrix6d egret::NonlinearMultipole::canonical2_local_transfer_matrix(const std::optional<Coordinate> &cood0,
+                                                                            const double ds) const noexcept(false) {
     // Only the end point is needed, so step through the element without storing the intermediate matrices
     egret::Vector6d vec = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
@@ -208,8 +209,8 @@ egret::Matrix6d egret::NonlinearMultipole::local_transfer_matrix(const std::opti
     return tmat;
 }
 
-egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector6d &vec0, const double ds,
-                                                             const bool endpoint) const noexcept(false) {
+egret::Matrix6Xd egret::NonlinearMultipole::canonical2_map_vector_array(const egret::Vector6d &vec0, const double ds,
+                                                                        const bool endpoint) const noexcept(false) {
     const Eigen::ArrayXd s_ary = Element::s_array(ds, endpoint);
     egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
     egret::Vector6d vec = vec0;
@@ -221,7 +222,7 @@ egret::Matrix6Xd egret::NonlinearMultipole::map_vector_array(const egret::Vector
     return out;
 }
 
-egret::Vector6d egret::NonlinearMultipole::map_vector(const egret::Vector6d &vec0, const double ds) const
+egret::Vector6d egret::NonlinearMultipole::canonical2_map_vector(const egret::Vector6d &vec0, const double ds) const
     noexcept(false) {
     // Only the end point is needed, so step through the element without storing the intermediate vectors
     egret::Vector6d vec = vec0;

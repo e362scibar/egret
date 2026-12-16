@@ -154,7 +154,7 @@ class Quadrupole(QuadruopoleABC, Element):
         Returns:
             Quadrupole: Copied quadrupole element.
         '''
-        return self._with_integration_method(Quadrupole(self._name, self._length, self._k1,
+        return self._with_tracking_settings(Quadrupole(self._name, self._length, self._k1,
                           self._dx, self._dy, self._ds, self._tilt, self._info, self._kick_x, self._kick_y))
 
     def _is_zero_gradient(self) -> bool:
@@ -216,7 +216,7 @@ class Quadrupole(QuadruopoleABC, Element):
         force_x, force_y = self._steering_force()
         return PlaneStrength(k=self._k1, f=force_x), PlaneStrength(k=-self._k1, f=force_y)
 
-    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the quadrupole.
 
@@ -229,7 +229,7 @@ class Quadrupole(QuadruopoleABC, Element):
         '''
         return self._map(cood0, np.array([self._length]))[1][0]
 
-    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _canonical2_local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the quadrupole.
@@ -274,7 +274,7 @@ class Quadrupole(QuadruopoleABC, Element):
         strength_x, strength_y = self._plane_strengths()
         return linear_magnet_map(vec0, s, strength_x, strength_y, self._tilt)
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the quadrupole.
 
@@ -287,7 +287,7 @@ class Quadrupole(QuadruopoleABC, Element):
         '''
         return self._map_vector(vec0, np.array([self._length]))[0][:, 0]
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the quadrupole.
 

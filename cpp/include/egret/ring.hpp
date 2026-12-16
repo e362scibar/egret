@@ -36,7 +36,7 @@ public:
     //! Factor for equilibrium emittance
     static constexpr double C_q = 3.83193864e-13;
     //! Electron rest mass in eV
-    static constexpr double m_e_eV = 510998.95;
+    static constexpr double m_e_eV = ELECTRON_REST_ENERGY_EV;
     //! Tolerance for finding initial coordinates of the closed orbit
     static double tol_cod;
     //! Maximum iterations for finding closed orbit
@@ -198,4 +198,9 @@ public:
 
     // Polymorphic clone
     std::shared_ptr<Element> clone() const noexcept(false) override;
+
+    /// @brief Set the beam energy of the ring and all its elements.
+    /// @param energy Beam energy [eV]; unlike other elements a Ring always has an energy.
+    /// @throws std::invalid_argument if the energy is unset.
+    void set_beam_energy(std::optional<double> energy) override;
 };

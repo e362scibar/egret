@@ -218,8 +218,8 @@ public:
     /// @param cood0 Initial coordinate (zero if omitted).
     /// @param ds Maximum step size [m].
     /// @return 6x6 transfer matrix.
-    egret::Matrix6d local_transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1) const
-        noexcept(false) override;
+    egret::Matrix6d canonical2_local_transfer_matrix(const std::optional<Coordinate> &cood0 = std::nullopt,
+                                                     double ds = 0.1) const noexcept(false) override;
 
     /// @brief Transfer matrix array along the element in the element frame.
     /// @param cood0 Initial coordinate (zero if omitted).
@@ -227,22 +227,22 @@ public:
     /// @param endpoint Include the endpoint if true.
     /// @return Transfer matrices and positions.
     std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-    local_transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
-                                bool endpoint = false) const noexcept(false) override;
+    canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood0 = std::nullopt, double ds = 0.1,
+                                           bool endpoint = false) const noexcept(false) override;
 
     /// @brief Canonical map in the element frame.
     /// @param vec0 Initial canonical vector.
     /// @param ds Maximum step size [m].
     /// @return Final canonical vector.
-    egret::Vector6d map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
+    egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
     /// @brief Canonical map array along the element in the element frame.
     /// @param vec0 Initial canonical vector.
     /// @param ds Maximum step size [m].
     /// @param endpoint Include the endpoint if true.
     /// @return Canonical vectors with shape (6, N).
-    egret::Matrix6Xd map_vector_array(const egret::Vector6d &vec0, double ds = 0.1, bool endpoint = true) const
-        noexcept(false) override;
+    egret::Matrix6Xd canonical2_map_vector_array(const egret::Vector6d &vec0, double ds = 0.1,
+                                                 bool endpoint = true) const noexcept(false) override;
 
     /**
      * @brief Clone the NonlinearMultipole object.

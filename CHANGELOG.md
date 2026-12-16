@@ -9,6 +9,22 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Added
+
+- `Element.tracking_method` (`'canonical2'` or `'canonical_rigor'`, C++ `Element::TrackingMethod`) and
+  `Element.beam_energy` [eV] (optional; `Element.beta0` is derived from it, 1 if unset), set recursively over
+  `Lattice` and `Ring` and kept by `clone()`/`copy()`/`partial_element_from_s()`. `Ring` gives its energy to every
+  element. This is the plumbing for the exact-Hamiltonian tracking: `canonical_rigor` is not implemented yet and raises
+  from the leaf map and transfer-matrix functions; `canonical2` (the default for now) is the existing strict
+  second-order tracking. Leaf classes now implement `canonical2_map_vector(_array)` and
+  `canonical2_local_transfer_matrix(_array)` (Python: `_canonical2_*`), and `Element` dispatches on the tracking method.
+  Custom leaf subclasses that overrode `map_vector(_array)` should override the `canonical2_*` hooks instead.
+- `canonical2` now honors beta0 when a beam energy is set: the longitudinal phase slip
+  `z' = (1 - beta0^2) delta = delta / gamma0^2` (Hamiltonian term `-(beta0^2 - 1) delta^2 / 2`) is added in the
+  `Element` dispatch for every leaf (maps, transfer matrices, and their arrays; `Element.phase_slip`). It is zero when
+  the energy is unset, so existing results without an energy are unchanged. Tracking with a beam energy not larger than
+  the electron rest energy now raises; the Ring tests use a realistic 6 GeV instead of the dummy 1 eV.
+
 ### Changed
 
 - `Ring.update` takes the closed-orbit dispersion from the delta column of the one-turn matrix it already computed

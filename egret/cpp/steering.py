@@ -123,7 +123,7 @@ class Steering(SteeringABC, Element):
         Returns:
             Steering: A copy of this steering magnet.
         '''
-        return self._with_integration_method(Steering(self.instance.name, self.instance.length,
+        return self._with_tracking_settings(Steering(self.instance.name, self.instance.length,
                         self.instance.kick_x, self.instance.kick_y,
                         self.instance.dx, self.instance.dy, self.instance.ds,
                         self.instance.tilt, self.instance.info))

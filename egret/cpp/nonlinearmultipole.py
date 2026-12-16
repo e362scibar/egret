@@ -154,7 +154,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         Returns:
             NonlinearMultipole: Copied element.
         '''
-        return self._with_integration_method(NonlinearMultipole(self.instance.name, self.instance.length,
+        return self._with_tracking_settings(NonlinearMultipole(self.instance.name, self.instance.length,
             self.instance.kick_x, self.instance.kick_y,
             self.instance.dx, self.instance.dy, self.instance.ds,
             self.instance.tilt, self.instance.info))

@@ -282,5 +282,5 @@ class Ring(RingABC, Element):
             Ring: A copy of the ring.
         '''
         elements = [elem.copy() for elem in self.elements]
-        return self._with_integration_method(Ring(self.instance.name, elements,
+        return self._with_tracking_settings(Ring(self.instance.name, elements,
                     self.instance.energy, self.instance.info))

@@ -54,6 +54,8 @@ egret::Lattice::Lattice(const std::string &name, const std::vector<std::shared_p
 std::shared_ptr<egret::Element> egret::Lattice::clone() const noexcept(false) {
     auto newlat = std::make_shared<Lattice>(name_, *elements_, dx_, dy_, ds_, tilt_, info_);
     newlat->integration_method_ = integration_method_;
+    newlat->tracking_method_ = tracking_method_;
+    newlat->beam_energy_ = beam_energy_;
     return newlat;
 }
 

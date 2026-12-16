@@ -60,15 +60,15 @@ egret::Matrix6d egret::Steering::jacobian_to(const egret::Vector6d &vec0, const 
     return M;
 }
 
-egret::Matrix6d egret::Steering::local_transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
-    noexcept(false) {
+egret::Matrix6d egret::Steering::canonical2_local_transfer_matrix(const std::optional<Coordinate> &cood0,
+                                                                  const double ds) const noexcept(false) {
     (void)ds;
     return jacobian_to(cood0 ? cood0->vector() : egret::Vector6d::Zero().eval(), length_);
 }
 
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
-egret::Steering::local_transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
-                                             const bool endpoint) const noexcept(false) {
+egret::Steering::canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
+                                                        const bool endpoint) const noexcept(false) {
     const egret::Vector6d vec0 = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     const auto s_ary = Element::s_array(ds, endpoint);
     std::vector<egret::Matrix6d> M_array;
@@ -79,13 +79,14 @@ egret::Steering::local_transfer_matrix_array(const std::optional<Coordinate> &co
     return std::make_tuple(M_array, s_ary);
 }
 
-egret::Vector6d egret::Steering::map_vector(const egret::Vector6d &vec0, const double ds) const noexcept(false) {
+egret::Vector6d egret::Steering::canonical2_map_vector(const egret::Vector6d &vec0, const double ds) const
+    noexcept(false) {
     (void)ds;
     return map_to(vec0, length_);
 }
 
-egret::Matrix6Xd egret::Steering::map_vector_array(const egret::Vector6d &vec0, const double ds,
-                                                   const bool endpoint) const noexcept(false) {
+egret::Matrix6Xd egret::Steering::canonical2_map_vector_array(const egret::Vector6d &vec0, const double ds,
+                                                              const bool endpoint) const noexcept(false) {
     const auto s_ary = Element::s_array(ds, endpoint);
     egret::Matrix6Xd out(egret::STATE_DIM, s_ary.size());
     for (const size_t i : std::views::iota(0u, static_cast<size_t>(s_ary.size()))) {

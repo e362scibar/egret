@@ -27,13 +27,16 @@ from .envelope import Envelope
 from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
-from .drift_util import drift_map, drift_jacobian, STATE_DIM, ZERO_VECTOR
+from .drift_util import drift_map, drift_jacobian, IDX_DELTA, IDX_Z, STATE_DIM, ZERO_VECTOR
 import numpy as np
 import numpy.typing as npt
 from typing import List, Tuple
 
 INTEGRATION_METHODS = ('midpoint', 'rk4', 'symplectic1', 'symplectic2', 'symplectic4')
 DEFAULT_INTEGRATION_METHOD = 'symplectic4'
+TRACKING_METHODS = ('canonical2', 'canonical_rigor')
+DEFAULT_TRACKING_METHOD = 'canonical2'
+ELECTRON_REST_ENERGY_EV = 510998.95
 
 class Element(ElementABC, Object):
     '''
@@ -67,6 +70,8 @@ class Element(ElementABC, Object):
         self._indices = None
         self._elements = None
         self._integration_method = DEFAULT_INTEGRATION_METHOD
+        self._tracking_method = DEFAULT_TRACKING_METHOD
+        self._beam_energy = None
 
     @property
     def integration_method(self) -> str:
@@ -109,9 +114,96 @@ class Element(ElementABC, Object):
             for elem in self._elements:
                 elem.set_integration_method(method)
 
-    def _with_integration_method(self, elem: Element) -> Element:
+    @property
+    def tracking_method(self) -> str:
         '''
-        Give a newly built element the integration method of this element.
+        Tracking method ('canonical2' or 'canonical_rigor') of this element.
+
+        For a composite element, the value last given to the setter.
+        '''
+        return self._tracking_method
+
+    @tracking_method.setter
+    def tracking_method(self, method: str) -> None:
+        self.set_tracking_method(method)
+
+    def set_tracking_method(self, method: str) -> None:
+        '''
+        Set the tracking method of this element and all its descendants.
+
+        Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring.update() again.
+
+        Args:
+            method str: Tracking method ('canonical2' or 'canonical_rigor').
+
+        Raises:
+            ValueError: If the method name is unknown.
+        '''
+        if method not in TRACKING_METHODS:
+            raise ValueError(f'Unknown tracking method: {method}')
+        self._tracking_method = method
+        if self._elements is not None:
+            for elem in self._elements:
+                elem.set_tracking_method(method)
+
+    @property
+    def beam_energy(self) -> float | None:
+        '''
+        Beam energy [eV] used to derive beta0 for the canonical_rigor tracking method; None means beta0 = 1.
+        '''
+        return self._beam_energy
+
+    @beam_energy.setter
+    def beam_energy(self, energy: float | None) -> None:
+        self.set_beam_energy(energy)
+
+    def set_beam_energy(self, energy: float | None) -> None:
+        '''
+        Set the beam energy of this element and all its descendants.
+
+        Args:
+            energy float | None: Beam energy [eV], or None for beta0 = 1.
+        '''
+        self._beam_energy = energy
+        if self._elements is not None:
+            for elem in self._elements:
+                elem.set_beam_energy(energy)
+
+    @property
+    def beta0(self) -> float:
+        '''
+        Velocity of the reference particle in units of c, derived from the beam energy (1 if it is unset).
+
+        Raises:
+            ValueError: If the beam energy is not larger than the electron rest energy.
+        '''
+        if self._beam_energy is None:
+            return 1.0
+        if not self._beam_energy > ELECTRON_REST_ENERGY_EV:
+            raise ValueError('The beam energy must exceed the electron rest energy.')
+        gamma0 = self._beam_energy / ELECTRON_REST_ENERGY_EV
+        return float(np.sqrt(1.0 - 1.0 / (gamma0 * gamma0)))
+
+    @property
+    def phase_slip(self) -> float:
+        '''
+        Phase-slip coefficient 1 - beta0^2 = 1 / gamma0^2: z' = (1 - beta0^2) delta per unit length in canonical2.
+
+        Returns:
+            float: (m_e / E)^2, or 0 if the beam energy is unset.
+
+        Raises:
+            ValueError: If the beam energy is not larger than the electron rest energy.
+        '''
+        if self._beam_energy is None:
+            return 0.0
+        if not self._beam_energy > ELECTRON_REST_ENERGY_EV:
+            raise ValueError('The beam energy must exceed the electron rest energy.')
+        return float((ELECTRON_REST_ENERGY_EV / self._beam_energy) ** 2)
+
+    def _with_tracking_settings(self, elem: Element) -> Element:
+        '''
+        Give a newly built element the integration method, tracking method, and beam energy of this element.
 
         Args:
             elem Element: Newly built element.
@@ -120,6 +212,8 @@ class Element(ElementABC, Object):
             Element: The same element.
         '''
         elem._integration_method = self._integration_method
+        elem._tracking_method = self._tracking_method
+        elem._beam_energy = self._beam_energy
         return elem
 
     @property
@@ -263,7 +357,7 @@ class Element(ElementABC, Object):
         Returns:
             Element: A copy of the element.
         '''
-        return self._with_integration_method(Element(self._name, self._length, self._angle, self._dx, self._dy, self._ds,
+        return self._with_tracking_settings(Element(self._name, self._length, self._angle, self._dx, self._dy, self._ds,
                        self._tilt, self._info))
 
     def set_indices(self, indices: Tuple[int, ...] | None = None) -> None:
@@ -328,10 +422,17 @@ class Element(ElementABC, Object):
             cood, _, _ = elem.transfer(cood, None, None, ds)
         return self._to_parent_frame(tmat)
 
+    def _check_tracking_method_implemented(self, name: str) -> None:
+        '''
+        Raise if the tracking method of this element has no implementation of the given leaf function yet.
+        '''
+        if self._tracking_method == 'canonical_rigor':
+            raise NotImplementedError(f'{name}: the canonical_rigor tracking method is not implemented yet.')
+
     def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix of an element without sub-elements, in the element frame (no alignment offsets).
-        Leaf classes override this hook; transfer_matrix() adds the offset handling.
+        Dispatches on the tracking method; transfer_matrix() adds the offset handling.
 
         Args:
             cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
@@ -340,13 +441,16 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        raise NotImplementedError('_local_transfer_matrix method not implemented in the base class.')
+        self._check_tracking_method_implemented('_local_transfer_matrix')
+        tmat = np.array(self._canonical2_local_transfer_matrix(cood0, ds), dtype=float)
+        tmat[IDX_Z, IDX_DELTA] += self.phase_slip * self._length
+        return tmat
 
     def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array of an element without sub-elements, in the element frame (no alignment offsets).
-        Leaf classes override this hook; transfer_matrix_array() adds the offset handling.
+        Dispatches on the tracking method; transfer_matrix_array() adds the offset handling.
 
         Args:
             cood0 Coordinate: Initial coordinate in the element frame. Zero coordinate if omitted.
@@ -356,6 +460,25 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
+        '''
+        self._check_tracking_method_implemented('_local_transfer_matrix_array')
+        tmat_array, s_array = self._canonical2_local_transfer_matrix_array(cood0, ds, endpoint)
+        tmat_array = np.array(tmat_array, dtype=float)
+        tmat_array[:, IDX_Z, IDX_DELTA] += self.phase_slip * np.asarray(s_array)
+        return tmat_array, s_array
+
+    def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Element-frame transfer matrix of a leaf for the canonical2 tracking method. Leaf classes override it.
+        '''
+        raise NotImplementedError('_local_transfer_matrix method not implemented in the base class.')
+
+    def _canonical2_local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1,
+                                                endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Element-frame transfer matrices of a leaf for the canonical2 tracking method. Leaf classes override it.
         '''
         raise NotImplementedError('_local_transfer_matrix_array method not implemented in the base class.')
 
@@ -691,7 +814,7 @@ class Element(ElementABC, Object):
     def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of an element without sub-elements, in the element frame (no alignment offsets).
-        Subclasses implement it; the transfer matrix at vec0 is the Jacobian of this map.
+        Dispatches on the tracking method; the transfer matrix at vec0 is the Jacobian of this map.
 
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
@@ -700,11 +823,21 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the element.
         '''
+        self._check_tracking_method_implemented('map_vector')
+        out = np.array(self._canonical2_map_vector(vec0, ds), dtype=float)
+        out[IDX_Z] += self.phase_slip * self._length * vec0[IDX_DELTA]
+        return out
+
+    def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of a leaf for the canonical2 tracking method. Leaf classes override it.
+        '''
         raise NotImplementedError('map_vector method not implemented in the base class.')
 
     def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along an element without sub-elements, in the element frame (no alignment offsets).
+        Dispatches on the tracking method.
 
         Args:
             vec0 npt.NDArray[np.floating]: Initial canonical vector [x, px, y, py, z, delta].
@@ -713,6 +846,16 @@ class Element(ElementABC, Object):
 
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N) on the grid of s_array(ds, endpoint).
+        '''
+        self._check_tracking_method_implemented('map_vector_array')
+        out = np.array(self._canonical2_map_vector_array(vec0, ds, endpoint), dtype=float)
+        out[IDX_Z, :] += self.phase_slip * self.s_array(ds, endpoint) * vec0[IDX_DELTA]
+        return out
+
+    def _canonical2_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1,
+                                     endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array of a leaf for the canonical2 tracking method. Leaf classes override it.
         '''
         raise NotImplementedError('map_vector_array method not implemented in the base class.')
 

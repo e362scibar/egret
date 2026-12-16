@@ -115,7 +115,7 @@ class Steering(SteeringABC, Element):
         Returns:
             Steering: Copied steering magnet.
         '''
-        return self._with_integration_method(Steering(self._name, self.length, self._kick_x, self._kick_y,
+        return self._with_tracking_settings(Steering(self._name, self.length, self._kick_x, self._kick_y,
                         self._dx, self._dy, self._ds, self._tilt, self._info))
 
     def _tilted_kick(self) -> Tuple[float, float]:
@@ -168,7 +168,7 @@ class Steering(SteeringABC, Element):
         jac[:, 2, 3] = s
         return jac
 
-    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the map at cood0) of the steering magnet.
 
@@ -182,7 +182,7 @@ class Steering(SteeringABC, Element):
         vec0 = np.zeros(6) if cood0 is None else cood0.vector
         return self._jacobian_array(vec0, np.array([self._length]))[0]
 
-    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _canonical2_local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the steering magnet.
@@ -200,7 +200,7 @@ class Steering(SteeringABC, Element):
         s = self.s_array(ds, endpoint)
         return self._jacobian_array(vec0, s), s
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the steering magnet (uniform transverse kick over its length).
 
@@ -213,7 +213,7 @@ class Steering(SteeringABC, Element):
         '''
         return self._map_array(vec0, np.array([self._length]))[:, 0]
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the steering magnet.
 

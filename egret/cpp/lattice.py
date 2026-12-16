@@ -86,6 +86,6 @@ class Lattice(LatticeABC, Element):
             Lattice: A copy of the lattice element.
         '''
         elements = [elem.copy() for elem in self.elements]
-        return self._with_integration_method(Lattice(self.instance.name, elements,
+        return self._with_tracking_settings(Lattice(self.instance.name, elements,
                        self.instance.dx, self.instance.dy, self.instance.ds,
                        self.instance.tilt, self.instance.info))

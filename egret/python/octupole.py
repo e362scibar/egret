@@ -114,7 +114,7 @@ class Octupole(OctupoleABC, NonlinearMultipole):
         Returns:
             Octupole: Copy of the octupole.
         '''
-        return self._with_integration_method(Octupole(self._name, self._length, self._k3,
+        return self._with_tracking_settings(Octupole(self._name, self._length, self._k3,
                         self._k1, self._tilt_quad, self._kick_x, self._kick_y,
                         self._dx, self._dy, self._ds, self._tilt, self._info))
 

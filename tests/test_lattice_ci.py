@@ -33,7 +33,7 @@ from _ci_helpers import assert_close
 BEND_ANGLE = np.pi / 8
 K_OUTER = -1.8  # outer quadrupoles: horizontally defocusing
 K_CENTER = 2.1  # centre quadrupole: horizontally focusing
-ENERGY = 1.0
+ENERGY = 6.0e9  # beam energy [eV]; must exceed the electron rest energy
 COORD = np.array([1.0e-3, 2.0e-4, -5.0e-4, 1.0e-4, 0.0, 0.0])
 LENGTH = 4.5  # sum of the element lengths
 ANGLE = 2.0 * BEND_ANGLE  # two bends

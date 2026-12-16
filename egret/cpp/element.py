@@ -21,7 +21,7 @@
 from __future__ import annotations
 from ..base.element import Element as ElementABC
 from egret.cppegret import Element as ElementCPP
-from egret.cppegret import IntegrationMethod
+from egret.cppegret import IntegrationMethod, TrackingMethod
 from .object import Object
 from .coordinate import Coordinate
 from .coordinatearray import CoordinateArray
@@ -44,6 +44,9 @@ class Element(ElementABC, Object):
                            'symplectic2': IntegrationMethod.SYMPLECTIC2,
                            'symplectic4': IntegrationMethod.SYMPLECTIC4}
     _INTEGRATION_METHOD_NAMES = {value: name for name, value in INTEGRATION_METHODS.items()}
+    TRACKING_METHODS = {'canonical2': TrackingMethod.CANONICAL2,
+                        'canonical_rigor': TrackingMethod.CANONICAL_RIGOR}
+    _TRACKING_METHOD_NAMES = {value: name for name, value in TRACKING_METHODS.items()}
 
     def __init__(self, name: str, length: float, angle: float,
                  dx: float = 0.0, dy: float = 0.0, ds: float = 0.0,
@@ -133,9 +136,9 @@ class Element(ElementABC, Object):
         '''
         self.set_integration_method(method)
 
-    def _with_integration_method(self, elem: Element) -> Element:
+    def _with_tracking_settings(self, elem: Element) -> Element:
         '''
-        Give a newly built element the integration method of this element.
+        Give a newly built element the integration method, tracking method, and beam energy of this element.
 
         Args:
             elem Element: Newly built element.
@@ -144,7 +147,71 @@ class Element(ElementABC, Object):
             Element: The same element.
         '''
         elem.instance.set_integration_method(self.instance.integration_method)
+        elem.instance.set_tracking_method(self.instance.tracking_method)
+        elem.instance.set_beam_energy(self.instance.beam_energy)
         return elem
+
+    @property
+    def tracking_method(self) -> str:
+        '''
+        Tracking method ('canonical2' or 'canonical_rigor') of this element.
+
+        For a composite element, the value last given to the setter.
+        '''
+        return self._TRACKING_METHOD_NAMES[self.instance.tracking_method]
+
+    @tracking_method.setter
+    def tracking_method(self, method: str) -> None:
+        self.set_tracking_method(method)
+
+    def set_tracking_method(self, method: str) -> None:
+        '''
+        Set the tracking method of this element and all its descendants.
+
+        Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring.update() again.
+
+        Args:
+            method str: Tracking method ('canonical2' or 'canonical_rigor').
+
+        Raises:
+            ValueError: If the method name is unknown.
+        '''
+        if method not in self.TRACKING_METHODS:
+            raise ValueError(f'Unknown tracking method: {method}')
+        self.instance.set_tracking_method(self.TRACKING_METHODS[method])
+
+    @property
+    def beam_energy(self) -> float | None:
+        '''
+        Beam energy [eV] used to derive beta0 for the canonical_rigor tracking method; None means beta0 = 1.
+        '''
+        return self.instance.beam_energy
+
+    @beam_energy.setter
+    def beam_energy(self, energy: float | None) -> None:
+        self.set_beam_energy(energy)
+
+    def set_beam_energy(self, energy: float | None) -> None:
+        '''
+        Set the beam energy of this element and all its descendants.
+
+        Args:
+            energy float | None: Beam energy [eV], or None for beta0 = 1.
+
+        Raises:
+            ValueError: If a Ring is given no energy.
+        '''
+        self.instance.set_beam_energy(energy)
+
+    @property
+    def beta0(self) -> float:
+        '''
+        Velocity of the reference particle in units of c, derived from the beam energy (1 if it is unset).
+
+        Raises:
+            ValueError: If the beam energy is not larger than the electron rest energy.
+        '''
+        return self.instance.beta0
 
     def set_integration_method(self, method: str) -> None:
         '''
@@ -306,7 +373,7 @@ class Element(ElementABC, Object):
         Returns:
             Element: A copy of the element.
         '''
-        return self._with_integration_method(Element(self.instance.name, self.instance.length, self.instance.angle,
+        return self._with_tracking_settings(Element(self.instance.name, self.instance.length, self.instance.angle,
                        self.instance.dx, self.instance.dy, self.instance.ds,
                        self.instance.tilt, self.instance.info))
 

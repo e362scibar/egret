@@ -352,7 +352,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         n_step, _ = self.get_step(ds)
         return max(n_step - int(not endpoint), 0)
 
-    def _local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the integrated map) of the multipole magnet.
 
@@ -363,9 +363,9 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        return self._local_transfer_matrix_array(cood0, ds, True)[0][-1] if self._length != 0.0 else np.eye(STATE_DIM)
+        return self._canonical2_local_transfer_matrix_array(cood0, ds, True)[0][-1] if self._length != 0.0 else np.eye(STATE_DIM)
 
-    def _local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
+    def _canonical2_local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
         Transfer matrix array along the multipole magnet.
@@ -391,7 +391,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             tmat_list.append(tmat.copy())
         return np.array(tmat_list), s
 
-    def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the multipole magnet in the element frame.
 
@@ -409,7 +409,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             _, vec = step_method(vec, s_step, False)
         return vec
 
-    def map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
+    def _canonical2_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1, endpoint: bool = True) -> npt.NDArray[np.floating]:
         '''
         Canonical map array along the multipole magnet in the element frame.
 

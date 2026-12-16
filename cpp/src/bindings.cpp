@@ -227,6 +227,10 @@ PYBIND11_MODULE(cppegret, m) {
         .value("SYMPLECTIC4", egret::Element::SYMPLECTIC4)
         .export_values();
 
+    py::enum_<egret::Element::TrackingMethod>(m, "TrackingMethod")
+        .value("CANONICAL2", egret::Element::TrackingMethod::CANONICAL2)
+        .value("CANONICAL_RIGOR", egret::Element::TrackingMethod::CANONICAL_RIGOR);
+
     py::class_<egret::BaseArray, egret::PyBaseArray, py::smart_holder>(m, "BaseArray")
         .def(py::init<const Eigen::ArrayXd &>(), py::arg("s_array"))
         .def_property("s_array",
@@ -452,6 +456,11 @@ PYBIND11_MODULE(cppegret, m) {
         .def_property("integration_method", &egret::Element::integration_method,
                       &egret::Element::set_integration_method)
         .def("set_integration_method", &egret::Element::set_integration_method, py::arg("method"))
+        .def_property("tracking_method", &egret::Element::tracking_method, &egret::Element::set_tracking_method)
+        .def("set_tracking_method", &egret::Element::set_tracking_method, py::arg("method"))
+        .def_property("beam_energy", &egret::Element::beam_energy, &egret::Element::set_beam_energy)
+        .def("set_beam_energy", &egret::Element::set_beam_energy, py::arg("energy"))
+        .def_property_readonly("beta0", &egret::Element::beta0)
         .def_property("length", static_cast<double (egret::Element::*)() const>(&egret::Element::length),
                       static_cast<void (egret::Element::*)(double)>(&egret::Element::length))
         .def_property("angle", static_cast<double (egret::Element::*)() const>(&egret::Element::angle),

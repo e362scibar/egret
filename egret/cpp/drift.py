@@ -92,6 +92,6 @@ class Drift(DriftABC, Element):
         Returns:
             Drift: A copy of the drift space element.
         '''
-        return self._with_integration_method(Drift(self.instance.name, self.instance.length,
+        return self._with_tracking_settings(Drift(self.instance.name, self.instance.length,
                      self.instance.dx, self.instance.dy, self.instance.ds,
                      self.instance.tilt, self.instance.info))

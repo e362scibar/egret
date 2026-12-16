@@ -70,26 +70,119 @@ void egret::Element::set_integration_method(const IntegrationMethod method) {
 }
 
 /**
- * @brief Canonical map of a leaf element. Leaf subclasses override it.
+ * @brief Set the tracking method of this element and all its descendants.
+ * @param method New tracking method
+ */
+void egret::Element::set_tracking_method(const TrackingMethod method) {
+    tracking_method_ = method;
+    if (!elements_) {
+        return;
+    }
+    for (const auto &elem : *elements_) {
+        elem->set_tracking_method(method);
+    }
+}
+
+/**
+ * @brief Set the beam energy of this element and all its descendants.
+ * @param energy Beam energy [eV], or std::nullopt for beta0 = 1
+ */
+void egret::Element::set_beam_energy(const std::optional<double> energy) {
+    beam_energy_ = energy;
+    if (!elements_) {
+        return;
+    }
+    for (const auto &elem : *elements_) {
+        elem->set_beam_energy(energy);
+    }
+}
+
+/**
+ * @brief Velocity of the reference particle in units of c.
+ * @return sqrt(1 - 1 / gamma0^2) with gamma0 = E / m_e, or 1 if the beam energy is unset.
+ * @throws std::invalid_argument if the beam energy is not larger than the electron rest energy.
+ */
+double egret::Element::beta0() const noexcept(false) {
+    if (!beam_energy_) {
+        return 1.0;
+    }
+    if (!(*beam_energy_ > ELECTRON_REST_ENERGY_EV)) {
+        throw std::invalid_argument("Element::beta0: the beam energy must exceed the electron rest energy.");
+    }
+    const double gamma0 = *beam_energy_ / ELECTRON_REST_ENERGY_EV;
+    return std::sqrt(1.0 - 1.0 / (gamma0 * gamma0));
+}
+
+/**
+ * @brief Phase-slip coefficient 1 - beta0^2 = 1 / gamma0^2 of the canonical2 longitudinal drift z' = (1 - beta0^2) delta.
+ * @return (m_e / E)^2, or 0 if the beam energy is unset (beta0 = 1).
+ * @throws std::invalid_argument if the beam energy is not larger than the electron rest energy.
+ */
+double egret::Element::phase_slip() const noexcept(false) {
+    if (!beam_energy_) {
+        return 0.0;
+    }
+    if (!(*beam_energy_ > ELECTRON_REST_ENERGY_EV)) {
+        throw std::invalid_argument("Element::phase_slip: the beam energy must exceed the electron rest energy.");
+    }
+    const double inv_gamma0 = ELECTRON_REST_ENERGY_EV / *beam_energy_;
+    return inv_gamma0 * inv_gamma0;
+}
+
+/**
+ * @brief Canonical map of a leaf element; dispatches on the tracking method.
  * @param vec0 Initial canonical vector
  * @param ds Maximum step size
  * @return Canonical vector at the end of the element.
- * @throws std::runtime_error always in the base class.
+ * @throws std::runtime_error in the base class, or if the tracking method is not implemented.
  */
 egret::Vector6d egret::Element::map_vector(const egret::Vector6d &vec0, const double ds) const noexcept(false) {
+    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+        throw std::runtime_error("Element::map_vector: the canonical_rigor tracking method is not implemented yet.");
+    }
+    egret::Vector6d out = canonical2_map_vector(vec0, ds);
+    out(IDX_Z) += phase_slip() * length_ * vec0(IDX_DELTA);
+    return out;
+}
+
+/// @brief Canonical2 map of a leaf element. Leaf subclasses override it.
+egret::Vector6d egret::Element::canonical2_map_vector(const egret::Vector6d &vec0, const double ds) const
+    noexcept(false) {
+    (void)vec0;
+    (void)ds;
     throw std::runtime_error("Element::map_vector: not implemented in the base class.");
 }
 
 /**
- * @brief Canonical map array along a leaf element. Leaf subclasses override it.
+ * @brief Canonical map array along a leaf element; dispatches on the tracking method.
  * @param vec0 Initial canonical vector
  * @param ds Maximum step size
  * @param endpoint Whether to include the endpoint
  * @return 6 x N canonical vectors.
- * @throws std::runtime_error always in the base class.
+ * @throws std::runtime_error in the base class, or if the tracking method is not implemented.
  */
 egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, const double ds,
                                                   const bool endpoint) const noexcept(false) {
+    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+        throw std::runtime_error(
+            "Element::map_vector_array: the canonical_rigor tracking method is not implemented yet.");
+    }
+    egret::Matrix6Xd out = canonical2_map_vector_array(vec0, ds, endpoint);
+    const double slip = phase_slip();
+    if (slip == 0.0) {
+        return out;
+    }
+    const Eigen::ArrayXd s_ary = s_array(ds, endpoint);
+    out.row(IDX_Z) += slip * vec0(IDX_DELTA) * s_ary.matrix().transpose();
+    return out;
+}
+
+/// @brief Canonical2 map array of a leaf element. Leaf subclasses override it.
+egret::Matrix6Xd egret::Element::canonical2_map_vector_array(const egret::Vector6d &vec0, const double ds,
+                                                             const bool endpoint) const noexcept(false) {
+    (void)vec0;
+    (void)ds;
+    (void)endpoint;
     throw std::runtime_error("Element::map_vector_array: not implemented in the base class.");
 }
 
@@ -180,21 +273,53 @@ egret::Matrix6d egret::Element::transfer_matrix(const std::optional<Coordinate> 
 }
 
 /**
- * @brief Transfer matrix of a leaf element in its own frame. Leaf classes override this hook.
+ * @brief Transfer matrix of a leaf element in its own frame; dispatches on the tracking method.
  */
 egret::Matrix6d egret::Element::local_transfer_matrix(const std::optional<Coordinate> &cood_local,
                                                       const double ds) const noexcept(false) {
+    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+        throw std::runtime_error(
+            "Element::local_transfer_matrix: the canonical_rigor tracking method is not implemented yet.");
+    }
+    egret::Matrix6d M = canonical2_local_transfer_matrix(cood_local, ds);
+    M(IDX_Z, IDX_DELTA) += phase_slip() * length_;
+    return M;
+}
+
+/// @brief Canonical2 transfer matrix of a leaf element in its own frame. Leaf classes override it.
+egret::Matrix6d egret::Element::canonical2_local_transfer_matrix(const std::optional<Coordinate> &cood_local,
+                                                                 const double ds) const noexcept(false) {
     (void)cood_local;
     (void)ds;
     throw std::runtime_error("Element::local_transfer_matrix: Do not call on base Element.");
 }
 
 /**
- * @brief Transfer matrices along a leaf element in its own frame. Leaf classes override this hook.
+ * @brief Transfer matrices along a leaf element in its own frame; dispatches on the tracking method.
  */
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Element::local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, const double ds,
                                             const bool endpoint) const noexcept(false) {
+    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+        throw std::runtime_error(
+            "Element::local_transfer_matrix_array: the canonical_rigor tracking method is not implemented yet.");
+    }
+    auto result = canonical2_local_transfer_matrix_array(cood_local, ds, endpoint);
+    const double slip = phase_slip();
+    if (slip == 0.0) {
+        return result;
+    }
+    auto &[M_array, s_ary] = result;
+    for (const auto i : std::views::iota(std::size_t{0}, M_array.size())) {
+        M_array[i](IDX_Z, IDX_DELTA) += slip * s_ary[static_cast<Eigen::Index>(i)];
+    }
+    return result;
+}
+
+/// @brief Canonical2 transfer matrices along a leaf element in its own frame. Leaf classes override it.
+std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+egret::Element::canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, const double ds,
+                                                       const bool endpoint) const noexcept(false) {
     (void)cood_local;
     (void)ds;
     (void)endpoint;
