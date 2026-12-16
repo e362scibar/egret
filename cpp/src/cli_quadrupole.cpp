@@ -57,7 +57,9 @@ int main(int argc, char **argv) {
         tilt = std::atof(argv[3]);
     }
     std::cout.setf(std::ios::scientific);
-    const egret::Quadrupole quad("Q0", length, k1, 0.0, 0.0, 0.0, tilt);
+    // The default tracking method is canonical_rigor (numerical); the analytic canonical2 map is the reference here
+    egret::Quadrupole quad("Q0", length, k1, 0.0, 0.0, 0.0, tilt);
+    quad.set_tracking_method(egret::Element::TrackingMethod::CANONICAL2);
     print_transverse_block(quad.transfer_matrix(std::nullopt));
     // test polymorphism
     std::unique_ptr<egret::Element> elem = std::make_unique<egret::Quadrupole>("Q1", length, k1);

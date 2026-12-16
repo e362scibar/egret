@@ -14,7 +14,7 @@ history and tags; commit hashes are given in parentheses.
 - `Element.tracking_method` (`'canonical2'` or `'canonical_rigor'`, C++ `Element::TrackingMethod`) and
   `Element.beam_energy` [eV] (optional; `Element.beta0` is derived from it, 1 if unset), set recursively over
   `Lattice` and `Ring` and kept by `clone()`/`copy()`/`partial_element_from_s()`. `Ring` gives its energy to every
-  element. `canonical2` (the default for now) is the existing strict second-order tracking;
+  element. `canonical2` is the existing strict second-order tracking;
   `canonical_rigor` is the exact-Hamiltonian tracking described below. Leaf classes now implement `canonical2_map_vector(_array)` and
   `canonical2_local_transfer_matrix(_array)` (Python: `_canonical2_*`), and `Element` dispatches on the tracking method.
   Custom leaf subclasses that overrode `map_vector(_array)` should override the `canonical2_*` hooks instead.
@@ -41,6 +41,11 @@ history and tags; commit hashes are given in parentheses.
 
 ### Changed
 
+- **The default tracking method is now `canonical_rigor`** (exact Hamiltonian, numerically integrated); set
+  `tracking_method = 'canonical2'` to get the strict second-order closed-form maps of the earlier 0.4.0 development builds. The
+  numerical maps converge to the exact ones as `ds` shrinks and need a shorter `ds` than the closed forms for strong quadrupoles.
+  The CI suites and parity notebooks that check closed-form maps pin `canonical2` through `canonical2_backend()` in
+  `tests/_ci_helpers.py`; the quadrupole CLI prints the `canonical2` map.
 - `Ring.update` takes the closed-orbit dispersion from the delta column of the one-turn matrix it already computed
   instead of tracking the dispersion through the ring a second time (-0.5 ms of 12 ms on SPring-8-II), and the
   composite `dispersion_array` computes a leaf's transfer-matrix array once instead of twice (about 13% faster).

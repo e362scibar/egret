@@ -63,8 +63,13 @@ if "IPython" not in sys.modules:
 import matplotlib.pyplot as plt
 import numpy as np
 
-import egret.python as pyegret
-import egret.cpp as cppegret
+import egret.python as _pyegret
+import egret.cpp as _cppegret
+from _ci_helpers import canonical2_backend
+
+# These checks compare closed-form strict second-order maps, so the backends start with canonical2 tracking.
+pyegret = canonical2_backend(_pyegret)
+cppegret = canonical2_backend(_cppegret)
 
 
 def with_method(elem, method):
@@ -165,9 +170,10 @@ py_copy.k1 = -0.3
 cpp_copy.k1 = -0.3
 assert_close(py_q.k1, K1, err_msg="py original changed by copy")
 assert_close(cpp_q.k1, K1, err_msg="cpp original changed by copy")
-# The fixture carries tilt = 0.2, so the reference is a freshly built quadrupole with the same tilt.
-assert_close(py_copy.transfer_matrix(), pyegret.Quadrupole("Q", LENGTH, -0.3, tilt=0.2).transfer_matrix(), err_msg="py copy k1 setter")
-assert_close(cpp_copy.transfer_matrix(), cppegret.Quadrupole("Q", LENGTH, -0.3, tilt=0.2).transfer_matrix(), err_msg="cpp copy k1 setter")
+# The fixture carries tilt = 0.2 and the longitudinal offset ds = 0.1 (transfer matrix D(-ds) M D(ds)), so the
+# reference is a freshly built quadrupole with the same tilt and ds.
+assert_close(py_copy.transfer_matrix(), pyegret.Quadrupole("Q", LENGTH, -0.3, ds=0.1, tilt=0.2).transfer_matrix(), err_msg="py copy k1 setter")
+assert_close(cpp_copy.transfer_matrix(), cppegret.Quadrupole("Q", LENGTH, -0.3, ds=0.1, tilt=0.2).transfer_matrix(), err_msg="cpp copy k1 setter")
 print("Case 1 passed: constructor parity, attributes, k1 setter, and copy independence")
 
 

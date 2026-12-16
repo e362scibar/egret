@@ -25,8 +25,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import egret.cpp as cppegret
-import egret.python as pyegret
+import egret.cpp as _cppegret
+import egret.python as _pyegret
+from _ci_helpers import canonical2_backend
+
+# The suites below check the strict second-order maps, so their backends start with canonical2 tracking.
+cppegret = canonical2_backend(_cppegret)
+pyegret = canonical2_backend(_pyegret)
 
 from _ci_helpers import (with_method, 
     METHODS, MULTIPOLE_ORDER, TRAJ_FD_ATOL_BY_ORDER, TRAJ_KICK_ATOL_BY_METHOD, TRAJ_KICK_ATOL_BY_ORDER,

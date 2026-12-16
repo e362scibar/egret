@@ -56,6 +56,8 @@ def run_cli(length: float, k1: float, tilt: float) -> np.ndarray:
 def test_quadrupole_cli_parity():
     if not CLI_BIN.exists():
         pytest.skip(f'CLI binary not built: {CLI_BIN}')
-    t_py = PyQuadrupole('Q', LENGTH, K1, tilt=TILT).transfer_matrix()[:MATRIX_ROWS, :MATRIX_ROWS]
+    quad = PyQuadrupole('Q', LENGTH, K1, tilt=TILT)
+    quad.tracking_method = 'canonical2'  # the CLI prints the analytic (canonical2) map
+    t_py = quad.transfer_matrix()[:MATRIX_ROWS, :MATRIX_ROWS]
     t_cli = run_cli(LENGTH, K1, TILT)
     np.testing.assert_allclose(t_cli, t_py, atol=TOL, rtol=0.0)

@@ -29,7 +29,7 @@ import egret.python as pyegret
 
 BACKENDS = [cppegret, pyegret]
 TRACKING_METHODS = ["canonical2", "canonical_rigor"]
-DEFAULT_TRACKING_METHOD = "canonical2"
+DEFAULT_TRACKING_METHOD = "canonical_rigor"
 LENGTH = 0.4
 ANGLE = 0.05
 K1 = 1.2

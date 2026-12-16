@@ -60,8 +60,13 @@ if "IPython" not in sys.modules:
 import matplotlib.pyplot as plt
 import numpy as np
 
-import egret.python as pyegret
-import egret.cpp as cppegret
+import egret.python as _pyegret
+import egret.cpp as _cppegret
+from _ci_helpers import canonical2_backend
+
+# These checks compare closed-form strict second-order maps, so the backends start with canonical2 tracking.
+pyegret = canonical2_backend(_pyegret)
+cppegret = canonical2_backend(_cppegret)
 
 
 def with_method(elem, method):

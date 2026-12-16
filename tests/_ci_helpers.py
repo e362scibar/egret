@@ -26,6 +26,8 @@ tests import them from here so that tolerances are defined in one place.
 
 from __future__ import annotations
 
+import types
+
 import numpy as np
 
 ATOL = 1.0e-12
@@ -202,3 +204,31 @@ def multipole_trajectory(module, elem, method: str):
 def multipole_symplectic_residual(tmat: np.ndarray) -> float:
     """Largest deviation of M^T J M from J for a 6x6 transfer matrix."""
     return float(np.max(np.abs(tmat.T @ SYMPLECTIC_J6 @ tmat - SYMPLECTIC_J6)))
+
+
+ELEMENT_CLASS_NAMES = ("Drift", "Steering", "Dipole", "Quadrupole", "Sextupole", "Octupole", "Lattice", "Ring")
+CANONICAL2 = "canonical2"
+
+
+def canonical2_backend(module):
+    """Wrap an egret backend module so that the elements it builds start with the canonical2 tracking method.
+
+    The default tracking method is canonical_rigor. The suites that check the closed-form strict second-order maps
+    import their backends through this wrapper; the classes are subclasses of the originals, so isinstance still works.
+    """
+
+    def make_class(cls):
+        def init(self, *args, **kwargs):
+            cls.__init__(self, *args, **kwargs)
+            self.tracking_method = CANONICAL2
+
+        return type(cls.__name__, (cls,), {"__init__": init})
+
+    namespace = types.SimpleNamespace()
+    for name in dir(module):
+        if not name.startswith("__"):
+            setattr(namespace, name, getattr(module, name))
+    for name in ELEMENT_CLASS_NAMES:
+        setattr(namespace, name, make_class(getattr(module, name)))
+    namespace.__name__ = module.__name__
+    return namespace

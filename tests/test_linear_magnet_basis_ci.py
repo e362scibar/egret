@@ -27,8 +27,13 @@ from math import factorial
 
 import pytest
 
-import egret.cpp as cppegret
-import egret.python as pyegret
+import egret.cpp as _cppegret
+import egret.python as _pyegret
+from _ci_helpers import canonical2_backend
+
+# The suites below check the strict second-order maps, so their backends start with canonical2 tracking.
+cppegret = canonical2_backend(_cppegret)
+pyegret = canonical2_backend(_pyegret)
 
 BACKENDS = [cppegret, pyegret]
 SERIES_TERMS = 60

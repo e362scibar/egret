@@ -119,11 +119,21 @@ Setter/getter policy:
 
 - The state is the canonical 6D vector `[x, px, y, py, z, delta]` (`Coordinate`, `Dispersion`, 6xN arrays). Transfer matrices are 6x6;
   `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
-- `z = s - beta0 c t`, `delta = (E - E0)/(beta0 c P0)` with `beta0 = 1`. `x' = px/(1 + delta)` and `y' = py/(1 + delta)` are derived
+- `z = s - beta0 c t`, `delta = (E - E0)/(beta0 c P0)`. `beta0` comes from the beam energy (`Element.beam_energy` in eV, set recursively
+  and given by `Ring`; `beta0 = 1` if unset). `x' = px/(1 + delta)` and `y' = py/(1 + delta)` are derived
   on demand (`Coordinate.xp`, `Coordinate.yp`).
-- Tracking uses the strict second-order Hamiltonian in all six variables: `H = (px^2 + py^2)/2 + element terms`, so there is no
-  chromaticity. A dipole has `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x` and `dz/ds = -h x`; other elements leave `z` unchanged.
-  Maps agree with v0.3.3 only at `delta = 0`.
+- `Element.tracking_method` selects the Hamiltonian (set recursively over `Lattice` and `Ring`, kept by `copy()`/`clone()`):
+  - `canonical_rigor` (default): the exact Hamiltonian `H = delta - (1 + h x) P + h x + h^2 x^2/2 + V(x, y)` with
+    `P = sqrt(1 + 2 delta + beta0^2 delta^2 - px^2 - py^2)`, integrated numerically for every element (linear ones included) with the
+    element integration method: exact drift or exact bend body plus thin kicks for the symplectic methods, classical RK for
+    `midpoint`/`rk4` (their Jacobian is approximate). Chromaticity, path length and the transverse kinematics are exact. The result
+    converges to the exact map as `ds` shrinks, so strong quadrupoles need a short `ds` (SPring-8-II tunes are off by 7e-3 at `ds = 0.1`
+    and 2e-5 at `ds = 0.02`).
+  - `canonical2`: the strict second-order Hamiltonian `H = (px^2 + py^2)/2 + element terms` solved in closed form for linear elements;
+    no chromaticity. A dipole has `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x` and `dz/ds = -h x`; other elements leave `z`
+    unchanged except for the beta0 phase slip `z' = delta/gamma0^2` when a beam energy is set. Maps agree with v0.3.3 only at `delta = 0`.
+  - The two agree at linear order about the origin (the second-order expansion of the exact Hamiltonian is the `canonical2` one plus the
+    phase slip).
 - `Dispersion` is `[eta_x, eta_px, eta_y, eta_py, eta_z, 0]`; the additive element dispersion is the `delta` column of the transfer matrix.
   `Ring.update(delta)` finds the closed orbit over `(x, px, y, py)` at fixed `delta`.
 
