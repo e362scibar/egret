@@ -465,24 +465,25 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
 
     @staticmethod
     def _geometric_quadrupole_step(vec0: npt.NDArray[np.floating], length: float, k1: float, k0: complex, tilt: float,
-                                   tmat_flag: bool, disp_flag: bool) \
+                                   inv_scale: float, tmat_flag: bool, disp_flag: bool) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating] | None, npt.NDArray[np.floating] | None]:
         '''
-        Port of the v0.3.3 Quadrupole::transfer(vec, length, |k1|, k0x, k0y, tilt) for a vector with x = y = 0.
+        Port of the v0.3.3 Quadrupole::transfer(vec, length, |k1|, k0x, k0y, tilt) for a vector with x = y = 0. The
+        additive dispersion is scaled by inv_scale = 1 / (1 + delta), since the strengths scale as 1 / (1 + delta).
         '''
         if abs(k1) < GEOMETRIC_IGNORE_THRESHOLD:
             vec = np.array([vec0[0] + (vec0[1] - 0.5 * k0.real * length) * length, vec0[1] - k0.real * length,
                             vec0[2] + (vec0[3] - 0.5 * k0.imag * length) * length, vec0[3] - k0.imag * length])
             tmat = quadrupole_matrix(length, 0., 0.) if tmat_flag else None
-            disp = np.array([0.5 * k0.real * length ** 2, k0.real * length,
-                             0.5 * k0.imag * length ** 2, k0.imag * length]) if disp_flag else None
+            disp = inv_scale * np.array([0.5 * k0.real * length ** 2, k0.real * length,
+                                         0.5 * k0.imag * length ** 2, k0.imag * length]) if disp_flag else None
             return vec, tmat, disp
         offset = np.exp(2.j * tilt) * np.conj(k0) / abs(k1)
         mat = quadrupole_matrix(length, abs(k1), tilt)
         start = np.array([offset.real, vec0[1], offset.imag, vec0[3]])
         moved = mat @ start
         vec = np.array([moved[0] - offset.real + vec0[0], moved[1], moved[2] - offset.imag + vec0[2], moved[3]])
-        disp = quadrupole_dispersion(start, length, abs(k1), 0., tilt) if disp_flag else None
+        disp = inv_scale * quadrupole_dispersion(start, length, abs(k1), 0., tilt) if disp_flag else None
         return vec, (mat if tmat_flag else None), disp
 
     @staticmethod
@@ -514,7 +515,8 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
         cur[0] += cur[1] * lever
         cur[2] += cur[3] * lever
         tmat = self._geometric_symplectic_matrix(ds, k1) if tmat_flag else None
-        disp = np.array([-dxp * lever, -dxp, -dyp * lever, -dyp]) if disp_flag else None
+        # d/d(delta) of the kick k0 / (1 + delta) is -kick / (1 + delta)
+        disp = np.array([-dxp * lever, -dxp, -dyp * lever, -dyp]) / (1. + delta) if disp_flag else None
         return cur, tmat, disp
 
     def _geometric_step(self, vec: npt.NDArray[np.floating], delta: float, ds: float, tmat_flag: bool,
@@ -557,7 +559,7 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
 
         def moved(strength: Tuple[complex, complex], length: float) -> npt.NDArray[np.floating]:
             vec_out = self._geometric_quadrupole_step(start, length, abs(strength[1]), strength[0],
-                                                      0.5 * np.angle(strength[1]), False, False)[0]
+                                                      0.5 * np.angle(strength[1]), 1., False, False)[0]
             vec_out[0] += origin[0]
             vec_out[2] += origin[2]
             return vec_out
@@ -573,8 +575,8 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             k_d = self._geometric_k(moved(k_c, ds), delta)
             k0 = (k_a[0] + k_d[0]) / 6. + (k_b[0] + k_c[0]) / 3.
             k1 = (k_a[1] + k_d[1]) / 6. + (k_b[1] + k_c[1]) / 3.
-        vec_out, tmat, disp = self._geometric_quadrupole_step(start, ds, abs(k1), k0, 0.5 * np.angle(k1), tmat_flag,
-                                                              disp_flag)
+        vec_out, tmat, disp = self._geometric_quadrupole_step(start, ds, abs(k1), k0, 0.5 * np.angle(k1),
+                                                              1. / (1. + delta), tmat_flag, disp_flag)
         vec_out[0] += origin[0]
         vec_out[2] += origin[2]
         return vec_out, tmat, disp

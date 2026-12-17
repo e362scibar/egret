@@ -55,18 +55,11 @@ REFERENCE = json.loads((Path(__file__).parent / "reference" / "v033_geometric_re
 ATOL = 1.0e-12
 FD_ATOL = 1.0e-8
 IDX_PX, IDX_PY, IDX_Z, IDX_DELTA = 1, 3, 4, 5
-# The v0.3.3 additive dispersions of the steering magnet and of the dipole are not the exact delta derivatives of
-# their maps at delta != 0 (the steering lacks one factor 1 / (1 + delta); the dipole lacks the term delta d(eta0)/d(delta));
-# the delta column of the canonical Jacobian reproduces them.
-INEXACT_DELTA_COLUMN = (
-    "steering",
-    "steering_tilt_offset",
-    "dipole",
-    "dipole_cf",
-    "dipole_cf_focus",
-    "dipole_defocus",
-    "dipole_offset",
-)
+# The v0.3.3 additive dispersions of the steering magnet (one factor 1 / (1 + delta) missing) and of the dipole (the term
+# delta d(eta0)/d(delta) missing) were not the exact delta derivatives of their maps. Both were corrected, so they
+# differ from v0.3.3 at delta != 0 and are checked through the finite-difference Jacobian instead.
+EXACT_DISPERSION_PREFIXES = ("dipole", "steering", "sextupole", "octupole")
+MULTIPOLE_DELTA_ATOL = 1.0e-5
 CASE_DELTA = [(name, delta) for name in CASE_BUILDERS for delta in DELTAS]
 
 
@@ -119,7 +112,8 @@ def test_transfer_matches_v033(backend, name, delta):
     disp0 = backend.Dispersion(initial_dispersion(delta))
     cood, _, disp = elem.transfer(backend.Coordinate(vec0.copy()), None, disp0, STEP)
     assert_close(to_slopes(cood.vector, delta), ref["vec"], ATOL, f"{name} vector")
-    assert_close(dispersion_to_slopes(disp.vector, cood.vector, delta), ref["disp"], ATOL, f"{name} dispersion")
+    if not (name.startswith(EXACT_DISPERSION_PREFIXES) and delta != 0.0):
+        assert_close(dispersion_to_slopes(disp.vector, cood.vector, delta), ref["disp"], ATOL, f"{name} dispersion")
     assert_close(tmat_to_slopes(elem.transfer_matrix(backend.Coordinate(vec0.copy()), STEP), delta), ref["tmat"], ATOL)
     assert cood.vector[IDX_DELTA] == delta
     assert cood.vector[IDX_Z] == 0.0
@@ -135,18 +129,18 @@ def test_arrays_match_v033(backend, name, delta):
     tmat_arr, s_arr = elem.transfer_matrix_array(backend.Coordinate(vec0.copy()), ARRAY_STEP, True)
     assert_close(s_arr, ref["arr_s"], ATOL)
     assert_close(to_slopes(cood_arr.vector, delta), ref["arr_vec"], ATOL, f"{name} vector array")
-    assert_close(
-        dispersion_to_slopes(disp_arr.vector, cood_arr.vector, delta), ref["arr_disp"], ATOL, f"{name} dispersion array"
-    )
+    if not (name.startswith(EXACT_DISPERSION_PREFIXES) and delta != 0.0):
+        assert_close(
+            dispersion_to_slopes(disp_arr.vector, cood_arr.vector, delta),
+            ref["arr_disp"],
+            ATOL,
+            f"{name} dispersion array",
+        )
     assert_close(tmat_to_slopes(tmat_arr, delta), ref["arr_tmat"], ATOL, f"{name} matrix array")
 
 
 @pytest.mark.parametrize(("name", "delta"), CASE_DELTA)
 def test_jacobian_is_derivative_of_the_map(backend, name, delta):
-    if integration_method_of(name) is not None:
-        pytest.skip(
-            "the Jacobian of a nonlinear multipole is the linearized step matrix, not the derivative of the map"
-        )
     elem = build_case(name, backend)
     vec0 = canonical_input(delta)
 
@@ -155,8 +149,12 @@ def test_jacobian_is_derivative_of_the_map(backend, name, delta):
 
     expected = numerical_jacobian(tracked, vec0)
     tmat = np.asarray(elem.transfer_matrix(backend.Coordinate(vec0.copy()), STEP))
-    columns = slice(0, IDX_DELTA) if (name in INEXACT_DELTA_COLUMN and delta != 0.0) else slice(0, 6)
-    assert_close(tmat[:, columns], expected[:, columns], FD_ATOL, f"{name} jacobian")
+    if integration_method_of(name) is not None:
+        # The transverse block of a nonlinear multipole is the linearized step matrix, not the derivative of the map;
+        # the additive dispersion (the delta column) is the exact delta derivative of each step, up to that linearization.
+        assert_close(tmat[:, IDX_DELTA], expected[:, IDX_DELTA], MULTIPOLE_DELTA_ATOL, f"{name} delta column")
+        return
+    assert_close(tmat, expected, FD_ATOL, f"{name} jacobian")
 
 
 @pytest.mark.parametrize("name", CASE_BUILDERS)

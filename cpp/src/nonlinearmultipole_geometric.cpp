@@ -57,7 +57,7 @@ namespace {
 
     /// @brief Port of the v0.3.3 Quadrupole::transfer(vec, length, |k1|, k0x, k0y, tilt) for a vector with x = y = 0.
     QuadStep quadrupole_step(const Eigen::Vector4d &vec0, const double length, const double k1, const Complex &k0,
-                             const double tilt, const bool tmat_flag, const bool disp_flag) {
+                             const double tilt, const double inv_scale, const bool tmat_flag, const bool disp_flag) {
         QuadStep out;
         if (std::abs(k1) < eu::GEOMETRIC_IGNORE_THRESHOLD) {
             out.vec = Eigen::Vector4d(
@@ -67,8 +67,8 @@ namespace {
                 out.tmat = eu::geometric_quadrupole_matrix(length, 0.0, 0.0);
             }
             if (disp_flag) {
-                out.disp = Eigen::Vector4d(HALF * k0.real() * length * length, k0.real() * length,
-                                           HALF * k0.imag() * length * length, k0.imag() * length);
+                out.disp = inv_scale * Eigen::Vector4d(HALF * k0.real() * length * length, k0.real() * length,
+                                                       HALF * k0.imag() * length * length, k0.imag() * length);
             }
             return out;
         }
@@ -82,7 +82,8 @@ namespace {
             out.tmat = mat;
         }
         if (disp_flag) {
-            out.disp = eu::geometric_quadrupole_dispersion(start, length, std::abs(k1), 0.0, tilt);
+            // -k dM/dk of the effective gradient, times d(k)/d(delta) / k = -1 / (1 + delta)
+            out.disp = inv_scale * eu::geometric_quadrupole_dispersion(start, length, std::abs(k1), 0.0, tilt);
         }
         return out;
     }
@@ -125,6 +126,7 @@ egret::NonlinearMultipole::geometric_k(const Eigen::Vector4d &vec, const double 
 egret::NonlinearMultipole::GeometricStep
 egret::NonlinearMultipole::geometric_step(const Eigen::Vector4d &vec, const double delta, const double ds,
                                           const bool tmat_flag, const bool disp_flag) const noexcept(false) {
+    const double inv_scale = ONE / (ONE + delta);
     const auto symplectic_kick = [&](const Eigen::Vector4d &start, const double ds_step, const bool with_tmat,
                                      const bool with_disp, const bool half_drift) {
         // half_drift: drift-kick-drift (2nd order) or kick-drift (1st order)
@@ -149,7 +151,8 @@ egret::NonlinearMultipole::geometric_step(const Eigen::Vector4d &vec, const doub
         }
         if (with_disp) {
             const double lever = half_drift ? ds_half : ds_step;
-            step.disp = Eigen::Vector4d(-dxp * lever, -dxp, -dyp * lever, -dyp);
+            // d/d(delta) of the kick k0 / (1 + delta) is -kick / (1 + delta)
+            step.disp = inv_scale * Eigen::Vector4d(-dxp * lever, -dxp, -dyp * lever, -dyp);
         }
         return step;
     };
@@ -180,27 +183,31 @@ egret::NonlinearMultipole::geometric_step(const Eigen::Vector4d &vec, const doub
         case IntegrationMethod::MIDPOINT: {
             const auto [k0_a, k1_a] = geometric_k(vec, delta);
             const Eigen::Vector4d start = without_position(vec);
-            const auto half = quadrupole_step(start, ds, std::abs(k1_a), k0_a, HALF * std::arg(k1_a), false, false);
+            const auto half =
+                quadrupole_step(start, ds, std::abs(k1_a), k0_a, HALF * std::arg(k1_a), inv_scale, false, false);
             const auto [k0_b, k1_b] = geometric_k(with_position(half.vec, vec), delta);
             const Complex k0 = HALF * (k0_a + k0_b);
             const Complex k1 = HALF * (k1_a + k1_b);
-            const auto full = quadrupole_step(start, ds, std::abs(k1), k0, HALF * std::arg(k1), tmat_flag, disp_flag);
+            const auto full =
+                quadrupole_step(start, ds, std::abs(k1), k0, HALF * std::arg(k1), inv_scale, tmat_flag, disp_flag);
             return {full.tmat, with_position(full.vec, vec), full.disp};
         }
         case IntegrationMethod::RK4: {
             const Eigen::Vector4d start = without_position(vec);
             const auto [k0_a, k1_a] = geometric_k(vec, delta);
             const auto s_a =
-                quadrupole_step(start, HALF * ds, std::abs(k1_a), k0_a, HALF * std::arg(k1_a), false, false);
+                quadrupole_step(start, HALF * ds, std::abs(k1_a), k0_a, HALF * std::arg(k1_a), inv_scale, false, false);
             const auto [k0_b, k1_b] = geometric_k(with_position(s_a.vec, vec), delta);
             const auto s_b =
-                quadrupole_step(start, HALF * ds, std::abs(k1_b), k0_b, HALF * std::arg(k1_b), false, false);
+                quadrupole_step(start, HALF * ds, std::abs(k1_b), k0_b, HALF * std::arg(k1_b), inv_scale, false, false);
             const auto [k0_c, k1_c] = geometric_k(with_position(s_b.vec, vec), delta);
-            const auto s_c = quadrupole_step(start, ds, std::abs(k1_c), k0_c, HALF * std::arg(k1_c), false, false);
+            const auto s_c =
+                quadrupole_step(start, ds, std::abs(k1_c), k0_c, HALF * std::arg(k1_c), inv_scale, false, false);
             const auto [k0_d, k1_d] = geometric_k(with_position(s_c.vec, vec), delta);
             const Complex k0 = RK4_OUTER_WEIGHT * (k0_a + k0_d) + RK4_INNER_WEIGHT * (k0_b + k0_c);
             const Complex k1 = RK4_OUTER_WEIGHT * (k1_a + k1_d) + RK4_INNER_WEIGHT * (k1_b + k1_c);
-            const auto full = quadrupole_step(start, ds, std::abs(k1), k0, HALF * std::arg(k1), tmat_flag, disp_flag);
+            const auto full =
+                quadrupole_step(start, ds, std::abs(k1), k0, HALF * std::arg(k1), inv_scale, tmat_flag, disp_flag);
             return {full.tmat, with_position(full.vec, vec), full.disp};
         }
         default:

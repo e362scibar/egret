@@ -135,7 +135,7 @@ Setter/getter policy:
   - `geometric` (v0.4.1): the maps of v0.3.3. Each leaf works in `(x, x', y, y')` with `x' = px/(1 + delta)`, `z` and `delta` unchanged, strengths
     `k/(1 + delta)`, dipole radius `rho (1 + delta)`, edge angles ignored. `Element` converts at the dispatch boundary; the 6x6 Jacobian is in canonical
     variables and the canonical dispersion is `eta_px = (1 + delta) eta_x' + x'`. Leaves implement `geometric_*` hooks (Python `_geometric_*`).
-    Dispersion formulas of `Steering`/`Dipole` reproduce v0.3.3 (inexact `delta` derivative). The v0.3.3 reference data live in `tests/reference/`.
+    The `Steering` and `Dipole` dispersions are the exact `delta` derivatives of their maps and those of the multipoles are exact per step up to the linearized step matrix (v0.3.3 had inexact ones). The v0.3.3 reference data live in `tests/reference/`.
   - The two agree at linear order about the origin (the second-order expansion of the exact Hamiltonian is the `canonical2` one plus the
     phase slip).
 - `Dispersion` is `[eta_x, eta_px, eta_y, eta_py, eta_z, 0]`; the additive element dispersion is the `delta` column of the transfer matrix.

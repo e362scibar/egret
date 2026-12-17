@@ -154,7 +154,9 @@ egret::Element::GeometricMatrix egret::Steering::geometric_local_transfer_matrix
     const auto [kx, ky] = tilted_kick();
     GeometricMatrix gm;
     gm.tmat = steering_drift_matrix(length_);
-    gm.disp = -geometric_kick_vector(kx * inv_scale, ky * inv_scale, length_, kick_fraction(length_));
+    // d/d(delta) of kick / (1 + delta) is -kick / (1 + delta)^2
+    gm.disp =
+        -geometric_kick_vector(kx * inv_scale * inv_scale, ky * inv_scale * inv_scale, length_, kick_fraction(length_));
     return gm;
 }
 
@@ -169,7 +171,7 @@ egret::Steering::geometric_local_transfer_matrix_array(const egret::Vector6d &ge
     for (const double s : s_ary) {
         GeometricMatrix gm;
         gm.tmat = steering_drift_matrix(s);
-        gm.disp = -geometric_kick_vector(kx * inv_scale, ky * inv_scale, s, kick_fraction(s));
+        gm.disp = -geometric_kick_vector(kx * inv_scale * inv_scale, ky * inv_scale * inv_scale, s, kick_fraction(s));
         gm_array.push_back(gm);
     }
     return std::make_tuple(std::move(gm_array), s_ary);

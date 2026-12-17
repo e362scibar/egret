@@ -30,7 +30,8 @@ from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
 from .linear_magnet_util import STATE_DIM, PlaneStrength, linear_magnet_map
-from .geometric_util import dipole_inhomogeneous_dispersion, dipole_matrix, dipole_matrix_derivative
+from .geometric_util import (dipole_inhomogeneous_dispersion, dipole_inhomogeneous_dispersion_derivative,
+                             dipole_matrix, dipole_matrix_derivative)
 import numpy as np
 import numpy.typing as npt
 from typing import Final, Tuple
@@ -274,10 +275,11 @@ class Dipole(DipoleABC, Element):
     def _geometric_section_dispersion(self, geometric: npt.NDArray[np.floating], length: float) \
         -> npt.NDArray[np.floating]:
         '''
-        Additive dispersion over a section: eta0(delta) + M'(delta) v.
+        Additive dispersion over a section, the exact delta derivative of the map: eta0 + delta eta0' + M' v.
         '''
         delta = geometric[5]
         return (dipole_inhomogeneous_dispersion(*self._geometric_bend(), length, delta)
+                + delta * dipole_inhomogeneous_dispersion_derivative(*self._geometric_bend(), length, delta)
                 + dipole_matrix_derivative(*self._geometric_bend(), length, delta) @ geometric[:4])
 
     def _geometric_map_vector(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:

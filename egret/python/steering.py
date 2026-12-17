@@ -272,10 +272,11 @@ class Steering(SteeringABC, Element):
     def _geometric_local_transfer_matrix(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
-        Geometric transfer matrix (drift) and additive dispersion -kick / (1 + delta) of the magnet.
+        Geometric transfer matrix (drift) and additive dispersion -kick / (1 + delta)^2 of the magnet
+        (the exact delta derivative of the kick / (1 + delta) map).
         '''
         s = np.array([self._length])
-        return Drift._geometric_drift_matrix(self._length), -self._geometric_kick(geometric, s)[:, 0]
+        return Drift._geometric_drift_matrix(self._length), -self._geometric_kick(geometric, s)[:, 0] / (1. + geometric[5])
 
     def _geometric_local_transfer_matrix_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
                                                endpoint: bool = False) \
@@ -284,7 +285,8 @@ class Steering(SteeringABC, Element):
         Geometric transfer matrices and additive dispersions along the steering magnet.
         '''
         s_ary = self.s_array(ds, endpoint)
-        return Drift._geometric_drift_matrix(s_ary), -self._geometric_kick(geometric, s_ary).T, s_ary
+        return (Drift._geometric_drift_matrix(s_ary), -self._geometric_kick(geometric, s_ary).T / (1. + geometric[5]),
+                s_ary)
 
     def set_steering(self, kick_x: float | None = None, kick_y: float | None = None) -> None:
         '''

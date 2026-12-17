@@ -222,6 +222,7 @@ egret::Element::GeometricMatrix egret::Dipole::geometric_local_transfer_matrix(c
     GeometricMatrix gm;
     gm.tmat = util::geometric_dipole_matrix(bend, length_, delta);
     gm.disp = util::geometric_dipole_inhomogeneous_dispersion(bend, length_, delta) +
+              delta * util::geometric_dipole_inhomogeneous_dispersion_derivative(bend, length_, delta) +
               util::geometric_dipole_matrix_derivative(bend, length_, delta) * geometric.head<4>();
     return gm;
 }
@@ -238,6 +239,7 @@ egret::Dipole::geometric_local_transfer_matrix_array(const egret::Vector6d &geom
         GeometricMatrix gm;
         gm.tmat = util::geometric_dipole_matrix(bend, s, delta);
         gm.disp = util::geometric_dipole_inhomogeneous_dispersion(bend, s, delta) +
+                  delta * util::geometric_dipole_inhomogeneous_dispersion_derivative(bend, s, delta) +
                   util::geometric_dipole_matrix_derivative(bend, s, delta) * geometric.head<4>();
         gm_array.push_back(gm);
     }

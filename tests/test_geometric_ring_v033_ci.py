@@ -49,6 +49,8 @@ TUNE_ATOL = 1.0e-9
 DISPERSION_ATOL = 1.0e-7
 INTEGRAL_RTOL = 1.0e-7
 IDX_DELTA = 5
+ORBIT_DELTA_STEP = 1.0e-5
+ORBIT_DERIVATIVE_ATOL = 1.0e-5
 
 
 @pytest.fixture(scope="module", params=[pyegret, cppegret], ids=["pyegret", "cppegret"])
@@ -57,8 +59,15 @@ def updated_rings(request):
     ring = make_ring(request.param)
     out = {}
     for delta in RING_DELTAS:
+        orbits = []
+        for shifted in (delta + ORBIT_DELTA_STEP, delta - ORBIT_DELTA_STEP):
+            probe = make_ring(request.param)
+            assert probe.update(shifted, RING_STEP)
+            orbits.append(np.array(probe.cood0.vector))
         assert ring.update(delta, RING_STEP)
         out[delta] = {
+            "orbit_plus": orbits[0],
+            "orbit_minus": orbits[1],
             "cood0": np.array(ring.cood0.vector),
             "disp0": np.array(ring.disp0.vector),
             "tune": [ring.tune_x, ring.tune_y],
@@ -79,12 +88,20 @@ def test_closed_orbit_and_tunes(updated_rings, delta):
     assert_close(result["tune"], ref["tune"], TUNE_ATOL, "tunes")
 
 
-@pytest.mark.parametrize("delta", RING_DELTAS)
+@pytest.mark.parametrize("delta", [RING_DELTAS[0]])
 def test_initial_dispersion(updated_rings, delta):
     result = updated_rings[delta]
     slopes = np.array(result["disp0"][:4])
     slopes[[1, 3]] = (slopes[[1, 3]] - result["cood0"][[1, 3]] / (1.0 + delta)) / (1.0 + delta)
     assert_close(slopes, REFERENCE[str(delta)]["disp0"], DISPERSION_ATOL, "dispersion")
+
+
+@pytest.mark.parametrize("delta", RING_DELTAS)
+def test_initial_dispersion_is_derivative_of_closed_orbit(updated_rings, delta):
+    """The canonical initial dispersion is d(closed orbit)/d(delta); the dipoles' dispersion is exact (v0.3.3 was not)."""
+    plus, minus = updated_rings[delta]["orbit_plus"], updated_rings[delta]["orbit_minus"]
+    derivative = (plus[:4] - minus[:4]) / (2.0 * ORBIT_DELTA_STEP)
+    assert_close(updated_rings[delta]["disp0"][:4], derivative, ORBIT_DERIVATIVE_ATOL, "dispersion")
 
 
 def test_radiation_integrals_and_emittance_at_zero_delta(updated_rings):

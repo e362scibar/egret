@@ -221,3 +221,19 @@ Eigen::Vector4d egret::util::geometric_dipole_inhomogeneous_dispersion(const Geo
     disp(1) = tb.block(0, 1) / rho;
     return disp;
 }
+
+Eigen::Vector4d egret::util::geometric_dipole_inhomogeneous_dispersion_derivative(const GeometricBend &bend,
+                                                                                  const double section_length,
+                                                                                  const double delta) {
+    const double rho0 = bend.length / bend.angle;
+    const double rho = bend_radius(bend, delta);
+    const double k = bend.k1 / (1.0 + delta);
+    const double kx = k + 1.0 / (rho * rho);
+    const double dkx = -(k + 2.0 / (rho * rho)) / (1.0 + delta);
+    const GeometricThickBlock tb = geometric_thick_block(kx, section_length);
+    const double kx_rho = kx * rho;
+    Eigen::Vector4d out = Eigen::Vector4d::Zero();
+    out(0) = -tb.derivative(0, 0) * dkx / kx_rho - (1.0 - tb.block(0, 0)) * (dkx * rho + kx * rho0) / (kx_rho * kx_rho);
+    out(1) = tb.derivative(0, 1) * dkx / rho - tb.block(0, 1) * rho0 / (rho * rho);
+    return out;
+}

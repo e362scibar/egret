@@ -9,6 +9,22 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Fixed
+
+- `geometric` `Sextupole`, `Octupole` and `NonlinearMultipole`: the additive dispersion of each integration step carries
+  the factor `1 / (1 + delta)` that follows from the `k / (1 + delta)` scaling of the strengths (it was missing in
+  v0.3.3 and v0.4.1). The `delta` column of the Jacobian now agrees with finite differences to the accuracy of the
+  linearized step matrix (below 3e-6 for the test multipoles); it is not the exact derivative for `midpoint` and
+  `rk4`, whose strengths also depend on `delta` through the intermediate positions.
+- `geometric` `Steering`: the additive dispersion is now `-kick / (1 + delta)^2`, the exact `delta` derivative of the map
+  `kick / (1 + delta)` (v0.3.3 and v0.4.1 lacked one factor `1 / (1 + delta)`, an error of about 2e-6 at
+  `delta = 5e-3`).
+- `geometric` `Dipole`: the additive dispersion is now the exact `delta` derivative of the map
+  `M(delta) v + eta0(delta) delta`, i.e. `eta0 + delta d(eta0)/d(delta) + M'(delta) v`. v0.3.3 (and v0.4.1) lacked
+  the term `delta d(eta0)/d(delta)`, which made the dispersion and the `delta` column of the canonical Jacobian wrong
+  by about 1e-3 at `delta = 5e-3`. Results at `delta = 0` are unchanged; at `delta != 0` the dipole dispersion no
+  longer reproduces v0.3.3.
+
 ## [0.4.1] - 2026-12-17
 
 Highlights: the `geometric` tracking method, which reproduces the maps of egret v0.3.3, as a third `tracking_method`.
@@ -37,9 +53,8 @@ Highlights: the `geometric` tracking method, which reproduces the maps of egret 
 
 ### Known differences from v0.3.3
 
-- The dispersion of `Steering` and `Dipole` at `delta != 0` is reproduced as in v0.3.3 (additive formulas), which is not
-  the exact `delta` derivative of their maps; the `delta` column of their canonical Jacobian carries the same error.
-  Quadrupoles are exact. The nonlinear multipoles use the linearized step matrix as their Jacobian.
+- The additive dispersions of `Steering`, `Dipole` and the multipoles at `delta != 0` were not the exact `delta` derivatives of
+  their maps in v0.3.3 and v0.4.1; they are exact since the fixes listed under Unreleased (quadrupoles always were). The nonlinear multipoles use the linearized step matrix as their Jacobian.
 - v0.3.3 `Steering` ignored the longitudinal offset `ds`; v0.4 applies it. v0.3.3 `transfer_matrix` also ignored `ds`
   for every element.
 - The envelope of v0.4 is canonical `(x, px)`, so emittances at `delta != 0` differ from v0.3.3 by about 0.2 %.

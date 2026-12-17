@@ -301,3 +301,20 @@ def dipole_inhomogeneous_dispersion(
     kx = k1 / (1.0 + delta) + 1.0 / rho**2
     block, _ = thick_block(kx, section_length)
     return np.array([(1.0 - block[0, 0]) / (kx * rho), block[0, 1] / rho, 0.0, 0.0])
+
+
+def dipole_inhomogeneous_dispersion_derivative(
+    length: float, angle: float, k1: float, section_length: float, delta: float
+) -> npt.NDArray[np.floating]:
+    """
+    Derivative of dipole_inhomogeneous_dispersion with respect to delta (arguments as in dipole_matrix).
+    """
+    rho0 = length / angle
+    rho = rho0 * (1.0 + delta)
+    kx = k1 / (1.0 + delta) + 1.0 / rho**2
+    dkx = -(k1 / (1.0 + delta) + 2.0 / rho**2) / (1.0 + delta)
+    block, derivative = thick_block(kx, section_length)
+    drho = rho0
+    d_eta_x = -derivative[0, 0] * dkx / (kx * rho) - (1.0 - block[0, 0]) * (dkx * rho + kx * drho) / (kx * rho) ** 2
+    d_eta_xp = derivative[0, 1] * dkx / rho - block[0, 1] * drho / rho**2
+    return np.array([d_eta_x, d_eta_xp, 0.0, 0.0])

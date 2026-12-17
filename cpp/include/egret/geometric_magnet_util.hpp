@@ -85,4 +85,8 @@ namespace egret::util {
     Eigen::Vector4d geometric_dipole_inhomogeneous_dispersion(const GeometricBend &bend, double section_length,
                                                               double delta);
 
+    /// @brief Derivative of geometric_dipole_inhomogeneous_dispersion with respect to delta.
+    Eigen::Vector4d geometric_dipole_inhomogeneous_dispersion_derivative(const GeometricBend &bend,
+                                                                         double section_length, double delta);
+
 } // namespace egret::util
