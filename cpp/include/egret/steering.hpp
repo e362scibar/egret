@@ -216,6 +216,11 @@ public:
     geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds = 0.1,
                                           bool endpoint = false) const noexcept(false) override;
 
+    /// @brief Partial element starting at s; the total kick is scaled by the remaining length fraction.
+    /// @param s Longitudinal start position [m].
+    /// @return Partial element.
+    std::shared_ptr<Element> partial_element_from_s(double s) const noexcept(false) override;
+
     /**
      * @brief Clone the Steering object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Steering object

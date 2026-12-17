@@ -11,6 +11,10 @@ history and tags; commit hashes are given in parentheses.
 
 ### Fixed
 
+- `partial_element_from_s` of `Steering`, `Quadrupole` and (pyegret) `NonlinearMultipole` kept the full kick of the
+  magnet for the shortened length. The kick is the total angle of the magnet, so the partial element now carries the
+  same fraction of it as its length. For a quadrupole with a gradient the kick is realized by a shifted magnetic
+  center of the whole element, so a part of it remains an approximation of the rest of the whole element.
 - `geometric` `Sextupole`, `Octupole` and `NonlinearMultipole`: the additive dispersion of each integration step carries
   the factor `1 / (1 + delta)` that follows from the `k / (1 + delta)` scaling of the strengths (it was missing in
   v0.3.3 and v0.4.1). The `delta` column of the Jacobian now agrees with finite differences to the accuracy of the

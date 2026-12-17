@@ -176,3 +176,13 @@ egret::Steering::geometric_local_transfer_matrix_array(const egret::Vector6d &ge
     }
     return std::make_tuple(std::move(gm_array), s_ary);
 }
+
+std::shared_ptr<egret::Element> egret::Steering::partial_element_from_s(const double s) const noexcept(false) {
+    auto elem = Element::partial_element_from_s(s);
+    // The kick is the total angle of the magnet, so the remaining part keeps the same field per unit length
+    const double ratio = length_ > 0.0 ? (length_ - s) / length_ : 1.0;
+    const auto part = std::static_pointer_cast<Steering>(elem);
+    part->kick_x_ *= ratio;
+    part->kick_y_ *= ratio;
+    return elem;
+}

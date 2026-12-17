@@ -288,6 +288,23 @@ class Steering(SteeringABC, Element):
         return (Drift._geometric_drift_matrix(s_ary), -self._geometric_kick(geometric, s_ary).T / (1. + geometric[5]),
                 s_ary)
 
+    def partial_element_from_s(self, s: float) -> Element:
+        '''
+        Get partial element starting from the specified longitudinal position.
+        The kick is the total angle of the magnet, so the remaining part keeps the same field per unit length.
+
+        Args:
+            s float: Longitudinal start position [m].
+
+        Returns:
+            Element: Partial element starting from the specified longitudinal position.
+        '''
+        elem = super().partial_element_from_s(s)
+        ratio = elem._length / self._length if self._length > 0. else 1.
+        elem._kick_x *= ratio
+        elem._kick_y *= ratio
+        return elem
+
     def set_steering(self, kick_x: float | None = None, kick_y: float | None = None) -> None:
         '''
         Set the steering angles.
