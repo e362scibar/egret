@@ -33,19 +33,17 @@ import pytest
 import egret.cpp as _cppegret
 import egret.python as _pyegret
 from _ci_helpers import GEOMETRIC, assert_close, tracking_backend
-from _geometric_cases import ARRAY_STEP, CASE_BUILDERS, DELTAS, build_case
+from _geometric_cases import ARRAY_STEP, CASE_BUILDERS, DELTAS, OFFSETS, build_case
 from test_geometric_v033_ci import canonical_input
 
 BACKENDS = [tracking_backend(_pyegret, GEOMETRIC), tracking_backend(_cppegret, GEOMETRIC)]
 BACKEND_IDS = ["pyegret", "cppegret"]
 GRID_INDEX = 1  # the partial element starts at the second point of the array grid
 ATOL = 1.0e-12
-# Cases without a longitudinal offset ds: the partial element of an offset element shifts its own offset
-OFFSET_CASES = ("drift_offset", "quad_offset", "dipole_offset")
 # A quadrupole with a gradient and a kick realizes the kick as a shifted magnetic center of the whole element (the v0.3.3
 # model), which has no counterpart for a part of the element: the partial element is only an approximation
-CENTER_SHIFT_CASES = ("quad_tilt_kick",)
-CASES = [name for name in CASE_BUILDERS if name not in OFFSET_CASES + CENTER_SHIFT_CASES]
+CENTER_SHIFT_CASES = ("quad_tilt_kick", "quad_offset")
+CASES = [name for name in CASE_BUILDERS if name not in CENTER_SHIFT_CASES]
 
 
 @pytest.fixture(params=BACKENDS, ids=BACKEND_IDS)
@@ -120,3 +118,45 @@ def test_partial_element_continues_the_whole_element_canonical(module, name, met
     whole = elem.transfer(cood0, None, None, ARRAY_STEP)[0]
     rest = elem.transfer_from_s(ARRAY_STEP, cood_s, None, None, ARRAY_STEP)[0]
     assert_close(rest.vector, whole.vector, ATOL, f"{name} {method}")
+
+
+# Offset elements without a kick (a quadrupole kick is a magnetic-center shift, see CENTER_SHIFT_CASES)
+OFFSET_ELEMENTS = {
+    "quadrupole_offset": lambda m: m.Quadrupole("e", 0.5, 2.3, **OFFSETS),
+    "sextupole_offset": lambda m: m.Sextupole("e", 0.3, 40.0, **OFFSETS),
+}
+
+
+@pytest.mark.parametrize("delta", DELTAS)
+@pytest.mark.parametrize("name", OFFSET_ELEMENTS)
+def test_partial_element_continues_the_offset_element(backend, name, delta):
+    """The longitudinal offset ds is applied once around the partial element, as around the whole element."""
+    elem = OFFSET_ELEMENTS[name](backend)
+    cood0 = backend.Coordinate(canonical_input(delta))
+    cood_array, _, _ = elem.transfer_array(cood0, None, None, ARRAY_STEP, True)
+    tmat_array, s_array = elem.transfer_matrix_array(cood0, ARRAY_STEP, True)
+    cood_s = backend.Coordinate(np.asarray(cood_array.vector)[:, GRID_INDEX].copy())
+    whole = elem.transfer(cood0, None, None, ARRAY_STEP)[0]
+    rest = elem.transfer_from_s(float(s_array[GRID_INDEX]), cood_s, None, None, ARRAY_STEP)[0]
+    assert_close(rest.vector, whole.vector, ATOL, f"{name} transfer_from_s")
+    tmat_rest = np.asarray(elem.transfer_matrix_from_s(float(s_array[GRID_INDEX]), cood_s, ARRAY_STEP))
+    assert_close(
+        tmat_rest @ np.asarray(tmat_array)[GRID_INDEX],
+        np.asarray(elem.transfer_matrix(cood0, ARRAY_STEP)),
+        ATOL,
+        f"{name} transfer_matrix_from_s",
+    )
+
+
+@pytest.mark.parametrize("name", ["dipole_offset", *OFFSET_ELEMENTS])
+def test_longitudinal_offset_changes_the_partial_result(backend, name):
+    """Guards the offset tests above: dropping ds must change the result (not for a drift, which commutes with ds)."""
+    builders = {**CASE_BUILDERS, **OFFSET_ELEMENTS}
+    shifted = builders[name](backend) if name in OFFSET_ELEMENTS else build_case(name, backend)
+    plain = shifted.copy()
+    plain.ds = 0.0
+    cood = backend.Coordinate(canonical_input(DELTAS[1]))
+    start = 0.1
+    out_shifted = shifted.transfer_from_s(start, cood, None, None, ARRAY_STEP)[0].vector
+    out_plain = plain.transfer_from_s(start, cood, None, None, ARRAY_STEP)[0].vector
+    assert np.max(np.abs(np.asarray(out_shifted) - np.asarray(out_plain))) > 1.0e-9
