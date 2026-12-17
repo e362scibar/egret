@@ -59,7 +59,20 @@ IDX_PX, IDX_PY, IDX_Z, IDX_DELTA = 1, 3, 4, 5
 # delta d(eta0)/d(delta) missing) were not the exact delta derivatives of their maps. Both were corrected, so they
 # differ from v0.3.3 at delta != 0 and are checked through the finite-difference Jacobian instead.
 EXACT_DISPERSION_PREFIXES = ("dipole", "steering", "sextupole", "octupole")
-MULTIPOLE_DELTA_ATOL = 1.0e-5
+# The v0.3.3 transfer matrix of a nonlinear multipole was a linearized step matrix; the Jacobian is now the exact
+# derivative of the integrated map (symplectic methods: analytic; midpoint, rk4: central differences of the step), so
+# the matrices and the cumulative dispersions agree with v0.3.3 only up to the linearization
+MULTIPOLE_LINEARIZATION_ATOL = 2.0e-2
+MULTIPOLE_DISPERSION_ATOL = 1.0e-5
+MULTIPOLE_FD_ATOL = 1.0e-7
+MULTIPOLE_PARITY_ATOL = 1.0e-9
+
+
+def is_multipole(name: str) -> bool:
+    """True for the nonlinear multipole cases (named with their integration method)."""
+    return integration_method_of(name) is not None
+
+
 CASE_DELTA = [(name, delta) for name in CASE_BUILDERS for delta in DELTAS]
 
 
@@ -113,8 +126,12 @@ def test_transfer_matches_v033(backend, name, delta):
     cood, _, disp = elem.transfer(backend.Coordinate(vec0.copy()), None, disp0, STEP)
     assert_close(to_slopes(cood.vector, delta), ref["vec"], ATOL, f"{name} vector")
     if not (name.startswith(EXACT_DISPERSION_PREFIXES) and delta != 0.0):
-        assert_close(dispersion_to_slopes(disp.vector, cood.vector, delta), ref["disp"], ATOL, f"{name} dispersion")
-    assert_close(tmat_to_slopes(elem.transfer_matrix(backend.Coordinate(vec0.copy()), STEP), delta), ref["tmat"], ATOL)
+        atol = MULTIPOLE_DISPERSION_ATOL if is_multipole(name) else ATOL
+        assert_close(dispersion_to_slopes(disp.vector, cood.vector, delta), ref["disp"], atol, f"{name} dispersion")
+    tmat_atol = MULTIPOLE_LINEARIZATION_ATOL if is_multipole(name) else ATOL
+    assert_close(
+        tmat_to_slopes(elem.transfer_matrix(backend.Coordinate(vec0.copy()), STEP), delta), ref["tmat"], tmat_atol
+    )
     assert cood.vector[IDX_DELTA] == delta
     assert cood.vector[IDX_Z] == 0.0
 
@@ -133,10 +150,11 @@ def test_arrays_match_v033(backend, name, delta):
         assert_close(
             dispersion_to_slopes(disp_arr.vector, cood_arr.vector, delta),
             ref["arr_disp"],
-            ATOL,
+            MULTIPOLE_DISPERSION_ATOL if is_multipole(name) else ATOL,
             f"{name} dispersion array",
         )
-    assert_close(tmat_to_slopes(tmat_arr, delta), ref["arr_tmat"], ATOL, f"{name} matrix array")
+    tmat_atol = MULTIPOLE_LINEARIZATION_ATOL if is_multipole(name) else ATOL
+    assert_close(tmat_to_slopes(tmat_arr, delta), ref["arr_tmat"], tmat_atol, f"{name} matrix array")
 
 
 @pytest.mark.parametrize(("name", "delta"), CASE_DELTA)
@@ -149,12 +167,8 @@ def test_jacobian_is_derivative_of_the_map(backend, name, delta):
 
     expected = numerical_jacobian(tracked, vec0)
     tmat = np.asarray(elem.transfer_matrix(backend.Coordinate(vec0.copy()), STEP))
-    if integration_method_of(name) is not None:
-        # The transverse block of a nonlinear multipole is the linearized step matrix, not the derivative of the map;
-        # the additive dispersion (the delta column) is the exact delta derivative of each step, up to that linearization.
-        assert_close(tmat[:, IDX_DELTA], expected[:, IDX_DELTA], MULTIPOLE_DELTA_ATOL, f"{name} delta column")
-        return
-    assert_close(tmat, expected, FD_ATOL, f"{name} jacobian")
+    atol = MULTIPOLE_FD_ATOL if is_multipole(name) else FD_ATOL
+    assert_close(tmat, expected, atol, f"{name} jacobian")
 
 
 @pytest.mark.parametrize("name", CASE_BUILDERS)
@@ -171,7 +185,12 @@ def test_matches_canonical2_at_zero_delta(name):
         assert_close(np.asarray(out_g)[keep], np.asarray(out_c)[keep], ATOL, f"{name} map")
         tmat_g = np.asarray(geometric.transfer_matrix(backend.Coordinate(vec0.copy()), STEP))
         tmat_c = np.asarray(canonical2.transfer_matrix(backend.Coordinate(vec0.copy()), STEP))
-        assert_close(tmat_g[:4, :4], tmat_c[:4, :4], ATOL, f"{name} matrix")
+        assert_close(
+            tmat_g[:4, :4],
+            tmat_c[:4, :4],
+            MULTIPOLE_LINEARIZATION_ATOL if is_multipole(name) else ATOL,
+            f"{name} matrix",
+        )
         # the beta0 phase slip is not part of the geometric maps
         assert_close(tmat_g[IDX_Z, :], np.eye(6)[IDX_Z], ATOL)
 
@@ -185,4 +204,5 @@ def test_cpp_py_parity(name):
         cood = elem.transfer(backend.Coordinate(vec0.copy()), None, None, STEP)[0].vector
         results.append((np.asarray(cood), np.asarray(elem.transfer_matrix(backend.Coordinate(vec0.copy()), STEP))))
     assert_close(results[0][0], results[1][0], ATOL)
-    assert_close(results[0][1], results[1][1], ATOL)
+    # Central differences of the step map differ between the backends at the round-off level divided by the step
+    assert_close(results[0][1], results[1][1], MULTIPOLE_PARITY_ATOL if is_multipole(name) else ATOL)
