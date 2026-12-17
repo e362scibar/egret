@@ -72,7 +72,7 @@ Notes:
  a CMake build under `egret/cpp` and copy the produced `cppegret` shared object
  into the `egret/` package directory for local testing.
 
-## Coordinates and Hamiltonian (v0.4.0)
+## Coordinates and Hamiltonian (v0.4.0, `geometric` since v0.4.1)
 
 - The state is the canonical 6D vector `[x, px, y, py, z, delta]` (`Coordinate`, `Dispersion`, 6xN arrays). Transfer matrices are 6x6;
   `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
@@ -89,6 +89,11 @@ Notes:
   - `canonical2`: the strict second-order Hamiltonian `H = (px^2 + py^2)/2 + element terms` solved in closed form for linear elements;
     no chromaticity. A dipole has `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x` and `dz/ds = -h x`; other elements leave `z`
     unchanged except for the beta0 phase slip `z' = delta/gamma0^2` when a beam energy is set. Maps agree with v0.3.3 only at `delta = 0`.
+  - `geometric` (v0.4.1): the maps of egret v0.3.3, for reproducing and comparing old results. Inside an element the state is
+    `(x, x', y, y')` with `x' = px/(1 + delta)`; `z` and `delta` are unchanged (no phase slip or path length), strengths scale as
+    `k/(1 + delta)`, and dipole edge angles are ignored. The 6x6 matrices stay canonical. The additive dispersions and the multipole
+    Jacobians are the exact derivatives of the maps (v0.3.3 was inexact at `delta != 0`); the `Envelope` stays canonical, so
+    emittances at `delta != 0` differ from v0.3.3 by about 0.2 %. See `CHANGELOG.md` for the known differences.
   - The two agree at linear order about the origin (the second-order expansion of the exact Hamiltonian is the `canonical2` one plus the
     phase slip).
 - `Dispersion` is `[eta_x, eta_px, eta_y, eta_py, eta_z, 0]`; the additive element dispersion is the `delta` column of the transfer matrix.

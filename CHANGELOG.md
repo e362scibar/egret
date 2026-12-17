@@ -9,30 +9,11 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
-### Fixed
-
-- `partial_element_from_s` of `Steering`, `Quadrupole` and (pyegret) `NonlinearMultipole` kept the full kick of the
-  magnet for the shortened length. The kick is the total angle of the magnet, so the partial element now carries the
-  same fraction of it as its length. For a quadrupole with a gradient the kick is realized by a shifted magnetic
-  center of the whole element, so a part of it remains an approximation of the rest of the whole element.
-- `geometric` `Sextupole`, `Octupole` and `NonlinearMultipole`: the Jacobian (the transverse 4x4 block and the additive
-  dispersion, i.e. the `delta` column) is now the exact derivative of the integrated map. The symplectic methods use
-  the analytic Jacobian of the drift-kick composition; `midpoint` and `rk4` use central differences of the step map
-  (step 1e-6, accuracy about 1e-9), which also includes the `delta` dependence of their intermediate strengths. The
-  matrices therefore differ from the linearized step matrices of v0.3.3 (up to about 1e-2 for the test multipoles),
-  and the `1 / (1 + delta)` factor missing in v0.3.3 and v0.4.1 is included.
-- `geometric` `Steering`: the additive dispersion is now `-kick / (1 + delta)^2`, the exact `delta` derivative of the map
-  `kick / (1 + delta)` (v0.3.3 and v0.4.1 lacked one factor `1 / (1 + delta)`, an error of about 2e-6 at
-  `delta = 5e-3`).
-- `geometric` `Dipole`: the additive dispersion is now the exact `delta` derivative of the map
-  `M(delta) v + eta0(delta) delta`, i.e. `eta0 + delta d(eta0)/d(delta) + M'(delta) v`. v0.3.3 (and v0.4.1) lacked
-  the term `delta d(eta0)/d(delta)`, which made the dispersion and the `delta` column of the canonical Jacobian wrong
-  by about 1e-3 at `delta = 5e-3`. Results at `delta = 0` are unchanged; at `delta != 0` the dipole dispersion no
-  longer reproduces v0.3.3.
-
 ## [0.4.1] - 2026-12-17
 
-Highlights: the `geometric` tracking method, which reproduces the maps of egret v0.3.3, as a third `tracking_method`.
+Highlights: the `geometric` tracking method, which reproduces the maps of egret v0.3.3, as a third `tracking_method`,
+with exact `delta` derivatives of the additive dispersions and exact multipole Jacobians (these deliberately differ
+from v0.3.3; see Known differences). Also: `partial_element_from_s` kick fixes and tests of partial elements.
 
 ### Added
 
@@ -56,10 +37,31 @@ Highlights: the `geometric` tracking method, which reproduces the maps of egret 
 - `Ring.C_q` and `Ring.m_e_eV` of `egret.python` now equal the C++ values (`3.83193864e-13`, `510998.95`); the
   emittance of `pyegret` changes by about 1e-5 relative.
 
+### Fixed
+
+- `partial_element_from_s` of `Steering`, `Quadrupole` and (pyegret) `NonlinearMultipole` kept the full kick of the
+  magnet for the shortened length. The kick is the total angle of the magnet, so the partial element now carries the
+  same fraction of it as its length. For a quadrupole with a gradient the kick is realized by a shifted magnetic
+  center of the whole element, so a part of it remains an approximation of the rest of the whole element.
+- `geometric` `Sextupole`, `Octupole` and `NonlinearMultipole`: the Jacobian (the transverse 4x4 block and the additive
+  dispersion, i.e. the `delta` column) is now the exact derivative of the integrated map. The symplectic methods use
+  the analytic Jacobian of the drift-kick composition; `midpoint` and `rk4` use central differences of the step map
+  (step 1e-6, accuracy about 1e-9), which also includes the `delta` dependence of their intermediate strengths. The
+  matrices therefore differ from the linearized step matrices of v0.3.3 (up to about 1e-2 for the test multipoles),
+  and the `1 / (1 + delta)` factor missing in v0.3.3 and v0.4.1 is included.
+- `geometric` `Steering`: the additive dispersion is now `-kick / (1 + delta)^2`, the exact `delta` derivative of the map
+  `kick / (1 + delta)` (v0.3.3 and v0.4.1 lacked one factor `1 / (1 + delta)`, an error of about 2e-6 at
+  `delta = 5e-3`).
+- `geometric` `Dipole`: the additive dispersion is now the exact `delta` derivative of the map
+  `M(delta) v + eta0(delta) delta`, i.e. `eta0 + delta d(eta0)/d(delta) + M'(delta) v`. v0.3.3 (and v0.4.1) lacked
+  the term `delta d(eta0)/d(delta)`, which made the dispersion and the `delta` column of the canonical Jacobian wrong
+  by about 1e-3 at `delta = 5e-3`. Results at `delta = 0` are unchanged; at `delta != 0` the dipole dispersion no
+  longer reproduces v0.3.3.
+
 ### Known differences from v0.3.3
 
 - The additive dispersions of `Steering`, `Dipole` and the multipoles at `delta != 0` were not the exact `delta` derivatives of
-  their maps in v0.3.3 and v0.4.1; they are exact since the fixes listed under Unreleased (quadrupoles always were). The nonlinear multipoles' Jacobian is the exact derivative of the map (v0.3.3 used a linearized step matrix).
+  their maps in v0.3.3 and v0.4.1; they are exact since the fixes listed under Fixed above (quadrupoles always were). The nonlinear multipoles' Jacobian is the exact derivative of the map (v0.3.3 used a linearized step matrix).
 - v0.3.3 `Steering` ignored the longitudinal offset `ds`; v0.4 applies it. v0.3.3 `transfer_matrix` also ignored `ds`
   for every element.
 - The envelope of v0.4 is canonical `(x, px)`, so emittances at `delta != 0` differ from v0.3.3 by about 0.2 %.
