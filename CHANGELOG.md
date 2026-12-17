@@ -9,6 +9,11 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+Highlights: canonical 6D coordinates `[x, px, y, py, z, delta]` throughout, the integration method as a property of each
+element, and two tracking methods (`canonical2` and the new default `canonical_rigor`) with an optional beam energy.
+
 ### Added
 
 - `Element.tracking_method` (`'canonical2'` or `'canonical_rigor'`, C++ `Element::TrackingMethod`) and
@@ -42,7 +47,7 @@ history and tags; commit hashes are given in parentheses.
 ### Changed
 
 - **The default tracking method is now `canonical_rigor`** (exact Hamiltonian, numerically integrated); set
-  `tracking_method = 'canonical2'` to get the strict second-order closed-form maps of the earlier 0.4.0 development builds. The
+  `tracking_method = 'canonical2'` to get the strict second-order closed-form maps of the development builds before this release. The
   numerical maps converge to the exact ones as `ds` shrinks and need a shorter `ds` than the closed forms for strong quadrupoles.
   The CI suites and parity notebooks that check closed-form maps pin `canonical2` through `canonical2_backend()` in
   `tests/_ci_helpers.py`; the quadrupole CLI prints the `canonical2` map.
@@ -71,7 +76,7 @@ history and tags; commit hashes are given in parentheses.
   frame and add the offset drifts. Custom leaf subclasses that overrode `transfer_matrix(_array)` for propagation
   should override the hooks instead.
 - Pure tracking (`transfer`, `transfer_array` without an envelope or dispersion) no longer computes the transfer
-  matrix of every leaf element. The generic leaf propagation of 0.4.0 always evaluated the Jacobian, which made
+  matrix of every leaf element. The generic leaf propagation of the 0.4.0 development builds always evaluated the Jacobian, which made
   tracking through nonlinear multipoles about 7x slower for `transfer` and 1.7x for `transfer_array` than v0.3.3;
   `transfer_array` is back to the v0.3.3 speed on SPring-8-II (6.2 vs 6.6 ms per turn), `transfer` is about 2x slower.
 - cppegret `EnvelopeArray::from_s` used a strict range check, unlike pyegret and the other arrays, so a position a
@@ -85,7 +90,7 @@ history and tags; commit hashes are given in parentheses.
   `tests/test_transfer_matrix_method_ci.py`.
 - `NonlinearMultipole`, `Sextupole`, `Octupole` (pyegret and cppegret): `transfer_matrix` and `transfer_matrix_array`
   now evaluate the Jacobian at the offset-corrected point (`ds`, `dx`, `dy` applied to the lab-frame coordinate). The
-  0.4.0 leaf implementation ignored the alignment offsets there, so the one-turn matrix of a ring with an offset
+  development-build leaf implementation ignored the alignment offsets there, so the one-turn matrix of a ring with an offset
   sextupole lacked the feed-down quadrupole (the map itself was correct). Matches v0.3.3 to 1e-16.
 - `Ring.update()` (pyegret and cppegret): the closed-orbit search now ends with Newton iterations on the transverse
   one-turn map. The Nelder-Mead stopping point depended on the simplex history, so the two backends differed by about
@@ -109,7 +114,7 @@ history and tags; commit hashes are given in parentheses.
   Nelder-Mead search if they do not converge. On the SPring-8-II ring the pyegret closed-orbit search drops from about
   32 s to about 3 s per repeated `update()`.
 
-### Changed (breaking, 0.4.0 in progress)
+### Changed (breaking)
 
 - `Coordinate`, `CoordinateArray`, `Dispersion` and `DispersionArray` now hold canonical 6D vectors
   `[x, px, y, py, z, delta]` (6xN for arrays). `z` and `delta` are no longer separate constructor arguments.
@@ -119,9 +124,10 @@ history and tags; commit hashes are given in parentheses.
 - `Element`, `Drift`, `Steering`, `Quadrupole` and `Dipole` track canonical 6D vectors. `transfer_matrix` is the 6x6
   Jacobian of the nonlinear map at `cood0`; leaf elements implement the new `map_vector` / `map_vector_array` API.
   `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
-- The tracking Hamiltonian is the **strict second-order expansion** in all six variables (`beta0 = 1`):
+- The `canonical2` tracking Hamiltonian is the **strict second-order expansion** in all six variables (`beta0 = 1`
+  unless a beam energy is set):
   `H = (px^2 + py^2)/2 + element terms`, with the dipole `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x`. Consequently
-  the optics has no chromaticity (maps do not depend on `delta`), `Drift` and `Quadrupole` leave `z` unchanged, and
+  the `canonical2` optics has no natural chromaticity, which appears with `canonical_rigor` (maps do not depend on `delta`), `Drift` and `Quadrupole` leave `z` unchanged, and
   `dz/ds = dH/d(delta) = -h x` in a dipole (`R56 = -(L - rho sin(angle))` for a sector bend). The transverse maps equal
   the v0.3.3 maps at `delta = 0`; v0.3.3 chromatic terms (`k1/(1 + delta)`, `rho (1 + delta)`) are intentionally dropped.
 - `Quadrupole` and `Dipole` use one exact map per transverse plane (`linear_magnet_util` in Python and C++) with closed-form
@@ -150,8 +156,6 @@ history and tags; commit hashes are given in parentheses.
 - Fix the eigenmode reconstruction of `Envelope` and `EnvelopeArray` (Python and C++): the modes were scaled by
   `sqrt(chi)` instead of `chi = 1/(2 tau^2 - 1)`, so `Envelope.copy()` and the constructor changed the mode emittances
   of coupled envelopes. `Envelope.estimate_T` (T from the covariance alone) is still only approximate for strong coupling.
-- `NonlinearMultipole`, `Sextupole`, `Octupole`, `Ring` and `Lattice`-level optics are not yet migrated to the 6D
-  state; the package does not build as a whole until the following steps land.
 
 ### Removed
 
