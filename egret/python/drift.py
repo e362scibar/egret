@@ -113,6 +113,46 @@ class Drift(DriftABC, Element):
         '''
         return drift_map(self.s_array(ds, endpoint), vec0)
 
+    @staticmethod
+    def _geometric_drift_matrix(length) -> npt.NDArray[np.floating]:
+        '''
+        Drift matrices of (x, x', y, y'): shape (4, 4) for a scalar length and (N, 4, 4) for an array.
+        '''
+        lengths = np.asarray(length, dtype=float)
+        tmat = np.repeat(np.eye(4)[np.newaxis, :, :], lengths.size, axis=0)
+        tmat[:, 0, 1] = lengths.reshape(-1)
+        tmat[:, 2, 3] = lengths.reshape(-1)
+        return tmat[0] if lengths.ndim == 0 else tmat
+
+    def _geometric_map_vector(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map of the drift: x += L x', y += L y'.
+        '''
+        return self._geometric_drift_matrix(self._length) @ geometric[:4]
+
+    def _geometric_map_vector_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                    endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map array along the drift, shape (4, N).
+        '''
+        return (self._geometric_drift_matrix(self.s_array(ds, endpoint)) @ geometric[:4]).T
+
+    def _geometric_local_transfer_matrix(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrix of the drift (no additive dispersion).
+        '''
+        return self._geometric_drift_matrix(self._length), np.zeros(4)
+
+    def _geometric_local_transfer_matrix_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                               endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrices along the drift (no additive dispersion).
+        '''
+        s_ary = self.s_array(ds, endpoint)
+        return self._geometric_drift_matrix(s_ary), np.zeros((len(s_ary), 4)), s_ary
+
     @classmethod
     def transfer_matrix_from_length(cls, length: float, vec0: npt.NDArray[np.floating] | None = None) -> npt.NDArray[np.floating]:
         '''

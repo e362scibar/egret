@@ -242,6 +242,50 @@ class Steering(SteeringABC, Element):
         '''
         return self._map_array(vec0, self.s_array(ds, endpoint))
 
+    def _geometric_kick(self, geometric: npt.NDArray[np.floating], s: npt.NDArray[np.floating]) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Kick vectors (0.5 kx s u, kx u, 0.5 ky s u, ky u) over the first s meters at the momentum deviation of the
+        geometric state, with the kick scaled by 1 / (1 + delta). Shape (4, N).
+        '''
+        kx, ky = self._tilted_kick()
+        inv_scale = 1.0 / (1.0 + geometric[5])
+        u = self._fraction(s)
+        kx, ky = kx * inv_scale, ky * inv_scale
+        return np.array([0.5 * kx * s * u, kx * u, 0.5 * ky * s * u, ky * u])
+
+    def _geometric_map_vector(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map of the steering magnet: a uniform kick kick / (1 + delta) over its length.
+        '''
+        s = np.array([self._length])
+        return Drift._geometric_drift_matrix(self._length) @ geometric[:4] + self._geometric_kick(geometric, s)[:, 0]
+
+    def _geometric_map_vector_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                    endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map array along the steering magnet, shape (4, N).
+        '''
+        s_ary = self.s_array(ds, endpoint)
+        return (Drift._geometric_drift_matrix(s_ary) @ geometric[:4]).T + self._geometric_kick(geometric, s_ary)
+
+    def _geometric_local_transfer_matrix(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrix (drift) and additive dispersion -kick / (1 + delta) of the magnet.
+        '''
+        s = np.array([self._length])
+        return Drift._geometric_drift_matrix(self._length), -self._geometric_kick(geometric, s)[:, 0]
+
+    def _geometric_local_transfer_matrix_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                               endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrices and additive dispersions along the steering magnet.
+        '''
+        s_ary = self.s_array(ds, endpoint)
+        return Drift._geometric_drift_matrix(s_ary), -self._geometric_kick(geometric, s_ary).T, s_ary
+
     def set_steering(self, kick_x: float | None = None, kick_y: float | None = None) -> None:
         '''
         Set the steering angles.

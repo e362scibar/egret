@@ -28,7 +28,7 @@ import egret.cpp as cppegret
 import egret.python as pyegret
 
 BACKENDS = [cppegret, pyegret]
-TRACKING_METHODS = ["canonical2", "canonical_rigor"]
+TRACKING_METHODS = ["canonical2", "canonical_rigor", "geometric"]
 DEFAULT_TRACKING_METHOD = "canonical_rigor"
 LENGTH = 0.4
 ANGLE = 0.05

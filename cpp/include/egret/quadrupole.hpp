@@ -84,6 +84,37 @@ protected:
      */
     util::LinearMagnetMap magnet_map(const egret::Vector6d &vec0, const Eigen::ArrayXd &s) const noexcept(false);
 
+    /**
+     * @brief Transverse offset (x, y) of the magnetic center that realizes the steering kick in the geometric method.
+     *
+     * Evaluated once at delta = 0 from the geometric transfer matrix: c = -B^-1 kick, where B is the (x', y') x (x, y)
+     * block. Zero for a negligible gradient, no kick, or zero length.
+     * @return std::array<double, 2> Offset [m]
+     * @throws std::invalid_argument if the transfer block is singular and a kick is requested.
+     */
+    std::array<double, 2> geometric_steering_offset() const noexcept(false);
+
+    /**
+     * @brief Distributed dipole kick over the first s meters of a quadrupole with a negligible gradient (geometric).
+     * @param s Position from the entrance [m]
+     * @param delta Relative momentum deviation; the kick scales as 1 / (1 + delta)
+     * @return Vector (x, x', y, y') added to the drifted coordinate
+     */
+    Eigen::Vector4d geometric_distributed_kick(double s, double delta) const noexcept;
+
+    /**
+     * @brief Additive dispersion of a section for a vector relative to the magnetic center (geometric).
+     * @param vec Vector (x, x', y, y') relative to the magnetic center
+     * @param length Length of the section [m]
+     * @param delta Relative momentum deviation
+     */
+    Eigen::Vector4d geometric_dispersion_at(const Eigen::Vector4d &vec, double length, double delta) const
+        noexcept(false);
+
+    /// @brief Vector (x, x', y, y') relative to the magnetic center (the steering offset removed).
+    static Eigen::Vector4d relative_to_center(const egret::Vector6d &geometric,
+                                              const std::array<double, 2> &steer) noexcept;
+
 public:
     /**
      * @brief Construct a new Quadrupole object
@@ -223,6 +254,24 @@ public:
      * @return egret::Vector6d Canonical vector at the end of the quadrupole
      */
     egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
+
+    /// @brief Geometric map of the quadrupole: the v0.3.3 map at k1 / (1 + delta) about the shifted magnetic center.
+    Eigen::Vector4d geometric_map_vector(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric map array along the quadrupole, 4 x N.
+    Eigen::Matrix<double, 4, Eigen::Dynamic> geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                        double ds = 0.1, bool endpoint = true) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrix and additive dispersion (v0.3.3) of the quadrupole.
+    GeometricMatrix geometric_local_transfer_matrix(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrices and additive dispersions along the quadrupole.
+    std::tuple<std::vector<GeometricMatrix>, Eigen::ArrayXd>
+    geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds = 0.1,
+                                          bool endpoint = false) const noexcept(false) override;
 
     /// @brief Quadrupole force with the constant steering force, in the element frame.
     egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;

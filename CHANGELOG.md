@@ -9,6 +9,45 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-17
+
+Highlights: the `geometric` tracking method, which reproduces the maps of egret v0.3.3, as a third `tracking_method`.
+
+### Added
+
+- `Element.tracking_method = 'geometric'` (C++ `TrackingMethod::GEOMETRIC`): the geometric maps of v0.3.3 for `Drift`,
+  `Steering`, `Quadrupole`, `Dipole`, `Sextupole`, `Octupole` and `NonlinearMultipole`. Inside an element the state is
+  `(x, x', y, y')` with `x' = px / (1 + delta)`; `z` and `delta` are unchanged (no phase slip, no path length), and
+  the strengths scale as `k / (1 + delta)` (a dipole has the radius `rho (1 + delta)`). The canonical state is
+  converted at the `Element` dispatch boundary, so `Coordinate`, `Dispersion`, `Envelope`, the 6x6 transfer matrices
+  (canonical variables, `J_c = S(g_out) J_g S(g_in)^-1`) and `Ring.update` work unchanged; the default stays
+  `canonical_rigor`. Leaf classes provide `geometric_map_vector(_array)` and `geometric_local_transfer_matrix(_array)`
+  (Python: `_geometric_*`); a custom leaf without them raises an error under `geometric`.
+- The longitudinal offset `ds` of an element is applied as the geometric drift `x += L px / (1 + delta)` under
+  `geometric`.
+- `tests/_ci_helpers.tracking_backend(module, method)`, v0.3.3 reference data
+  (`tests/reference/v033_geometric*_reference.json` and their generators) and the tests
+  `test_geometric_v033_ci.py`, `test_geometric_ring_v033_ci.py` and `test_geometric_parity` (pyegret/cppegret parity).
+
+### Changed
+
+- The geometric dipole radiation integrals use the dispersion slope `eta_x' = (eta_px - x') / (1 + delta)`.
+- `Ring.C_q` and `Ring.m_e_eV` of `egret.python` now equal the C++ values (`3.83193864e-13`, `510998.95`); the
+  emittance of `pyegret` changes by about 1e-5 relative.
+
+### Known differences from v0.3.3
+
+- The dispersion of `Steering` and `Dipole` at `delta != 0` is reproduced as in v0.3.3 (additive formulas), which is not
+  the exact `delta` derivative of their maps; the `delta` column of their canonical Jacobian carries the same error.
+  Quadrupoles are exact. The nonlinear multipoles use the linearized step matrix as their Jacobian.
+- v0.3.3 `Steering` ignored the longitudinal offset `ds`; v0.4 applies it. v0.3.3 `transfer_matrix` also ignored `ds`
+  for every element.
+- The envelope of v0.4 is canonical `(x, px)`, so emittances at `delta != 0` differ from v0.3.3 by about 0.2 %.
+- v0.3.3 had two coupled-optics bugs fixed in v0.4.0 (`sqrt(chi)` instead of `chi` in the eigenmode decomposition of
+  `Envelope`/`EnvelopeArray`, and an aliasing bug in `Envelope::transfer`). Stored v0.3.3 results of coupled rings
+  (the seed-76 error ring: `emittance_x` 762 pm rad, gross tune 106.63) are therefore not reproduced: `geometric`
+  gives 724.8 pm rad and 108.107, identical to a v0.3.3 build with those fixes.
+
 ## [0.4.0] - 2026-12-17
 
 Highlights: canonical 6D coordinates `[x, px, y, py, z, delta]` throughout, the integration method as a property of each

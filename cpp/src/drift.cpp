@@ -61,3 +61,64 @@ egret::Matrix6Xd egret::Drift::canonical2_map_vector_array(const egret::Vector6d
     }
     return out;
 }
+
+namespace {
+    /// @brief Drift of (x, x', y, y') over a length.
+    Eigen::Vector4d geometric_drift(const egret::Vector6d &geometric, const double length) {
+        Eigen::Vector4d out = geometric.head<4>();
+        out(egret::IDX_X) += length * geometric(egret::IDX_PX);
+        out(egret::IDX_PX) = geometric(egret::IDX_PX);
+        out(egret::IDX_Y) += length * geometric(egret::IDX_PY);
+        out(egret::IDX_PY) = geometric(egret::IDX_PY);
+        return out;
+    }
+
+    /// @brief 4 x 4 drift matrix of (x, x', y, y').
+    Eigen::Matrix4d geometric_drift_matrix(const double length) {
+        Eigen::Matrix4d M = Eigen::Matrix4d::Identity();
+        M(egret::IDX_X, egret::IDX_PX) = length;
+        M(egret::IDX_Y, egret::IDX_PY) = length;
+        return M;
+    }
+} // namespace
+
+Eigen::Vector4d egret::Drift::geometric_map_vector(const egret::Vector6d &geometric, const double ds) const
+    noexcept(false) {
+    (void)ds;
+    return geometric_drift(geometric, length_);
+}
+
+Eigen::Matrix<double, 4, Eigen::Dynamic>
+egret::Drift::geometric_map_vector_array(const egret::Vector6d &geometric, const double ds, const bool endpoint) const
+    noexcept(false) {
+    const auto s_ary = s_array(length_, ds, endpoint);
+    Eigen::Matrix<double, 4, Eigen::Dynamic> out(4, s_ary.size());
+    for (const auto i : std::views::iota(Eigen::Index{0}, static_cast<Eigen::Index>(s_ary.size()))) {
+        out.col(i) = geometric_drift(geometric, s_ary[i]);
+    }
+    return out;
+}
+
+egret::Element::GeometricMatrix egret::Drift::geometric_local_transfer_matrix(const egret::Vector6d &geometric,
+                                                                              const double ds) const noexcept(false) {
+    (void)geometric;
+    (void)ds;
+    GeometricMatrix gm;
+    gm.tmat = geometric_drift_matrix(length_);
+    return gm;
+}
+
+std::tuple<std::vector<egret::Element::GeometricMatrix>, Eigen::ArrayXd>
+egret::Drift::geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, const double ds,
+                                                    const bool endpoint) const noexcept(false) {
+    (void)geometric;
+    const auto s_ary = s_array(length_, ds, endpoint);
+    std::vector<GeometricMatrix> gm_array;
+    gm_array.reserve(s_ary.size());
+    for (const double s : s_ary) {
+        GeometricMatrix gm;
+        gm.tmat = geometric_drift_matrix(s);
+        gm_array.push_back(gm);
+    }
+    return std::make_tuple(std::move(gm_array), s_ary);
+}

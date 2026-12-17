@@ -50,31 +50,34 @@ def _broadcast(length, vec) -> tuple[npt.NDArray[np.floating], npt.NDArray[np.fl
     return vecs, lengths, single
 
 
-def drift_map(length, vec: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+def drift_map(length, vec: npt.NDArray[np.floating], geometric: bool = False) -> npt.NDArray[np.floating]:
     '''
     Map a canonical vector through a drift.
 
     Args:
         length: Drift length [m] (scalar or shape (N,)).
         vec npt.NDArray[np.floating]: Canonical vector(s), shape (6,) or (6, N).
+        geometric bool: If True, use the geometric drift x += L px / (1 + delta).
 
     Returns:
         npt.NDArray[np.floating]: Mapped vector(s), shape (6,) for scalar inputs and (6, N) otherwise.
     '''
     vecs, lengths, single = _broadcast(length, vec)
     out = vecs.copy()
-    out[IDX_X] += lengths * vecs[IDX_PX]
-    out[IDX_Y] += lengths * vecs[IDX_PY]
+    slope_scale = 1.0 / (1.0 + vecs[IDX_DELTA]) if geometric else 1.0
+    out[IDX_X] += lengths * slope_scale * vecs[IDX_PX]
+    out[IDX_Y] += lengths * slope_scale * vecs[IDX_PY]
     return out[:, 0] if single else out
 
 
-def drift_jacobian(length, vec: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+def drift_jacobian(length, vec: npt.NDArray[np.floating], geometric: bool = False) -> npt.NDArray[np.floating]:
     '''
     Jacobian d(vec1)/d(vec) of the drift map at the given vector(s).
 
     Args:
         length: Drift length [m] (scalar or shape (N,)).
         vec npt.NDArray[np.floating]: Canonical vector(s), shape (6,) or (6, N).
+        geometric bool: If True, differentiate the geometric drift x += L px / (1 + delta).
 
     Returns:
         npt.NDArray[np.floating]: Jacobian, shape (6, 6) for scalar inputs and (N, 6, 6) otherwise.
@@ -82,6 +85,13 @@ def drift_jacobian(length, vec: npt.NDArray[np.floating]) -> npt.NDArray[np.floa
     vecs, lengths, single = _broadcast(length, vec)
     n = vecs.shape[1]
     jac = np.repeat(np.eye(STATE_DIM)[np.newaxis, :, :], n, axis=0)
+    if geometric:
+        inv_scale = 1.0 / (1.0 + vecs[IDX_DELTA])
+        jac[:, IDX_X, IDX_PX] = lengths * inv_scale
+        jac[:, IDX_Y, IDX_PY] = lengths * inv_scale
+        jac[:, IDX_X, IDX_DELTA] = -lengths * vecs[IDX_PX] * inv_scale**2
+        jac[:, IDX_Y, IDX_DELTA] = -lengths * vecs[IDX_PY] * inv_scale**2
+        return jac[0] if single else jac
     jac[:, IDX_X, IDX_PX] = lengths
     jac[:, IDX_Y, IDX_PY] = lengths
     return jac[0] if single else jac

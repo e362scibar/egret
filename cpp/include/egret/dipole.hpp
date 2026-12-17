@@ -198,6 +198,24 @@ public:
      */
     egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
+    /// @brief Geometric map of the dipole: the v0.3.3 map M(delta) v + eta0(delta) delta.
+    Eigen::Vector4d geometric_map_vector(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric map array along the dipole, 4 x N.
+    Eigen::Matrix<double, 4, Eigen::Dynamic> geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                        double ds = 0.1, bool endpoint = true) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrix and additive dispersion (v0.3.3) of the dipole.
+    GeometricMatrix geometric_local_transfer_matrix(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrices and additive dispersions along the dipole.
+    std::tuple<std::vector<GeometricMatrix>, Eigen::ArrayXd>
+    geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds = 0.1,
+                                          bool endpoint = false) const noexcept(false) override;
+
     /// @brief Curvature h = angle / length of the reference path.
     double rigor_curvature() const noexcept override {
         return angle_ / length_;

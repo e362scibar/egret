@@ -25,9 +25,12 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "egret/dipole.hpp"
+
 #include <cmath>
 #include <ranges>
 #include <stdexcept>
+
+#include "egret/geometric_magnet_util.hpp"
 
 /**
  * @brief Construct a new egret::Dipole object.
@@ -137,7 +140,17 @@ egret::Dipole::radiation_integrals(const Coordinate &cood0, const Envelope &evlp
     const size_t n = evlp_array->size();
     Eigen::Matrix<double, 4, Eigen::Dynamic> dispuv(4, n);
     for (const size_t i : std::views::iota(0u, n)) {
-        dispuv.col(i) = evlp_array->T_matrix(i) * disp_array->vector_array().col(i).head<4>();
+        Eigen::Vector4d disp_vec = disp_array->vector_array().col(i).head<4>();
+        if (tracking_method_ == TrackingMethod::GEOMETRIC) {
+            // The geometric dispersion is the derivative of (x, x', y, y') with x' = px / (1 + delta): remove the
+            // slope of the orbit from the canonical eta_px = (1 + delta) eta_x' + x'.
+            const egret::Vector6d vec = cood_array.vector_array().col(i);
+            const double scale = 1.0 / (1.0 + vec(egret::IDX_DELTA));
+            for (const auto idx : {egret::IDX_PX, egret::IDX_PY}) {
+                disp_vec(idx) = (disp_vec(idx) - vec(idx) * scale) * scale;
+            }
+        }
+        dispuv.col(i) = evlp_array->T_matrix(i) * disp_vec;
     }
     const double dz = evlp_array->ds();
     const double kappa2 = kappa * kappa;
@@ -176,4 +189,57 @@ egret::util::RigorForce egret::Dipole::rigor_field(const double x, const double 
     force.gxx = -k1_;
     force.gyy = k1_;
     return force;
+}
+
+Eigen::Vector4d egret::Dipole::geometric_map_vector(const egret::Vector6d &geometric, const double ds) const
+    noexcept(false) {
+    (void)ds;
+    const util::GeometricBend bend{length_, angle_, k1_};
+    const double delta = geometric(egret::IDX_DELTA);
+    return util::geometric_dipole_matrix(bend, length_, delta) * geometric.head<4>() +
+           util::geometric_dipole_inhomogeneous_dispersion(bend, length_, delta) * delta;
+}
+
+Eigen::Matrix<double, 4, Eigen::Dynamic>
+egret::Dipole::geometric_map_vector_array(const egret::Vector6d &geometric, const double ds, const bool endpoint) const
+    noexcept(false) {
+    const util::GeometricBend bend{length_, angle_, k1_};
+    const double delta = geometric(egret::IDX_DELTA);
+    const auto s_ary = Element::s_array(ds, endpoint);
+    Eigen::Matrix<double, 4, Eigen::Dynamic> out(4, s_ary.size());
+    for (const auto i : std::views::iota(Eigen::Index{0}, static_cast<Eigen::Index>(s_ary.size()))) {
+        out.col(i) = util::geometric_dipole_matrix(bend, s_ary[i], delta) * geometric.head<4>() +
+                     util::geometric_dipole_inhomogeneous_dispersion(bend, s_ary[i], delta) * delta;
+    }
+    return out;
+}
+
+egret::Element::GeometricMatrix egret::Dipole::geometric_local_transfer_matrix(const egret::Vector6d &geometric,
+                                                                               const double ds) const noexcept(false) {
+    (void)ds;
+    const util::GeometricBend bend{length_, angle_, k1_};
+    const double delta = geometric(egret::IDX_DELTA);
+    GeometricMatrix gm;
+    gm.tmat = util::geometric_dipole_matrix(bend, length_, delta);
+    gm.disp = util::geometric_dipole_inhomogeneous_dispersion(bend, length_, delta) +
+              util::geometric_dipole_matrix_derivative(bend, length_, delta) * geometric.head<4>();
+    return gm;
+}
+
+std::tuple<std::vector<egret::Element::GeometricMatrix>, Eigen::ArrayXd>
+egret::Dipole::geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, const double ds,
+                                                     const bool endpoint) const noexcept(false) {
+    const util::GeometricBend bend{length_, angle_, k1_};
+    const double delta = geometric(egret::IDX_DELTA);
+    const auto s_ary = Element::s_array(ds, endpoint);
+    std::vector<GeometricMatrix> gm_array;
+    gm_array.reserve(s_ary.size());
+    for (const double s : s_ary) {
+        GeometricMatrix gm;
+        gm.tmat = util::geometric_dipole_matrix(bend, s, delta);
+        gm.disp = util::geometric_dipole_inhomogeneous_dispersion(bend, s, delta) +
+                  util::geometric_dipole_matrix_derivative(bend, s, delta) * geometric.head<4>();
+        gm_array.push_back(gm);
+    }
+    return std::make_tuple(std::move(gm_array), s_ary);
 }

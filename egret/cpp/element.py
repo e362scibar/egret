@@ -45,7 +45,8 @@ class Element(ElementABC, Object):
                            'symplectic4': IntegrationMethod.SYMPLECTIC4}
     _INTEGRATION_METHOD_NAMES = {value: name for name, value in INTEGRATION_METHODS.items()}
     TRACKING_METHODS = {'canonical2': TrackingMethod.CANONICAL2,
-                        'canonical_rigor': TrackingMethod.CANONICAL_RIGOR}
+                        'canonical_rigor': TrackingMethod.CANONICAL_RIGOR,
+                        'geometric': TrackingMethod.GEOMETRIC}
     _TRACKING_METHOD_NAMES = {value: name for name, value in TRACKING_METHODS.items()}
 
     def __init__(self, name: str, length: float, angle: float,
@@ -154,7 +155,7 @@ class Element(ElementABC, Object):
     @property
     def tracking_method(self) -> str:
         '''
-        Tracking method ('canonical2' or 'canonical_rigor') of this element.
+        Tracking method ('canonical2', 'canonical_rigor' or 'geometric') of this element.
 
         For a composite element, the value last given to the setter.
         '''
@@ -171,7 +172,7 @@ class Element(ElementABC, Object):
         Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring.update() again.
 
         Args:
-            method str: Tracking method ('canonical2' or 'canonical_rigor').
+            method str: Tracking method ('canonical2', 'canonical_rigor' or 'geometric').
 
         Raises:
             ValueError: If the method name is unknown.

@@ -140,6 +140,9 @@ egret::Vector6d egret::Element::map_vector(const egret::Vector6d &vec0, const do
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
         return rigor_map_vector(vec0, ds);
     }
+    if (tracking_method_ == TrackingMethod::GEOMETRIC) {
+        return geometric_canonical_map_vector(vec0, ds);
+    }
     egret::Vector6d out = canonical2_map_vector(vec0, ds);
     out(IDX_Z) += phase_slip() * length_ * vec0(IDX_DELTA);
     return out;
@@ -165,6 +168,9 @@ egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, c
                                                   const bool endpoint) const noexcept(false) {
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
         return rigor_map_vector_array(vec0, ds, endpoint);
+    }
+    if (tracking_method_ == TrackingMethod::GEOMETRIC) {
+        return geometric_canonical_map_vector_array(vec0, ds, endpoint);
     }
     egret::Matrix6Xd out = canonical2_map_vector_array(vec0, ds, endpoint);
     const double slip = phase_slip();
@@ -260,15 +266,20 @@ egret::Element::propagate_leaf_array(const Coordinate &cood, const std::optional
 egret::Matrix6d egret::Element::transfer_matrix(const std::optional<Coordinate> &cood0, const double ds) const
     noexcept(false) {
     Coordinate cood = to_element_frame(cood0);
+    const egret::Vector6d vec_parent_in = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
     if (!elements_) {
-        return to_parent_frame(local_transfer_matrix(cood, ds));
+        const egret::Matrix6d M_leaf = local_transfer_matrix(cood, ds);
+        // The exit coordinate is only needed by the geometric offset drift
+        const egret::Vector6d vec_out =
+            (ds_ != 0.0 && offset_drift_geometric()) ? map_vector(cood.vector(), ds) : egret::Vector6d::Zero().eval();
+        return to_parent_frame(M_leaf, vec_parent_in, vec_out);
     }
     egret::Matrix6d M = egret::Matrix6d::Identity();
     for (const auto &elem : *elements_) {
         M = elem->transfer_matrix(cood, ds) * M;
         std::tie(cood, std::ignore, std::ignore) = elem->transfer(cood, std::nullopt, std::nullopt, ds);
     }
-    return to_parent_frame(M);
+    return to_parent_frame(M, vec_parent_in, cood.vector());
 }
 
 /**
@@ -278,6 +289,9 @@ egret::Matrix6d egret::Element::local_transfer_matrix(const std::optional<Coordi
                                                       const double ds) const noexcept(false) {
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
         return rigor_local_transfer_matrix(cood_local, ds);
+    }
+    if (tracking_method_ == TrackingMethod::GEOMETRIC) {
+        return geometric_canonical_local_transfer_matrix(cood_local, ds);
     }
     egret::Matrix6d M = canonical2_local_transfer_matrix(cood_local, ds);
     M(IDX_Z, IDX_DELTA) += phase_slip() * length_;
@@ -300,6 +314,9 @@ egret::Element::local_transfer_matrix_array(const std::optional<Coordinate> &coo
                                             const bool endpoint) const noexcept(false) {
     if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
         return rigor_local_transfer_matrix_array(cood_local, ds, endpoint);
+    }
+    if (tracking_method_ == TrackingMethod::GEOMETRIC) {
+        return geometric_canonical_local_transfer_matrix_array(cood_local, ds, endpoint);
     }
     auto result = canonical2_local_transfer_matrix_array(cood_local, ds, endpoint);
     const double slip = phase_slip();
@@ -324,19 +341,24 @@ egret::Element::canonical2_local_transfer_matrix_array(const std::optional<Coord
 }
 
 egret::Coordinate egret::Element::to_element_frame(const std::optional<Coordinate> &cood0) const noexcept {
-    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
+    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     return cood;
 }
 
-egret::Matrix6d egret::Element::to_parent_frame(const egret::Matrix6d &M) const noexcept {
+egret::Matrix6d egret::Element::to_parent_frame(const egret::Matrix6d &M, const egret::Vector6d &vec_parent_in,
+                                                const egret::Vector6d &vec_local_out) const noexcept {
     if (ds_ == 0.0) {
         return M;
     }
-    // The drift Jacobian is linear, so it does not depend on the coordinate
-    const egret::Vector6d unused = egret::Vector6d::Zero();
-    return eu::drift_matrix(unused, -ds_) * M * eu::drift_matrix(unused, ds_);
+    if (!offset_drift_geometric()) {
+        // The canonical2 drift Jacobian is linear, so it does not depend on the coordinate
+        const egret::Vector6d unused = egret::Vector6d::Zero();
+        return eu::drift_matrix(unused, -ds_) * M * eu::drift_matrix(unused, ds_);
+    }
+    // The geometric drift Jacobian depends on (px, py, delta): evaluate it at the entrance and at the exit
+    return eu::drift_matrix(vec_local_out, -ds_, true) * M * eu::drift_matrix(vec_parent_in, ds_, true);
 }
 
 /**
@@ -350,10 +372,17 @@ std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Element::transfer_matrix_array(const std::optional<Coordinate> &cood0, const double ds,
                                       const bool endpoint) const noexcept(false) {
     Coordinate cood = to_element_frame(cood0);
+    const egret::Vector6d vec_parent_in = cood0 ? cood0->vector() : egret::Vector6d::Zero().eval();
+    // Exit coordinates are only needed by the geometric offset drift
+    const bool need_exit_vectors = ds_ != 0.0 && offset_drift_geometric();
     if (!elements_) {
         auto [M_leaf_array, s_leaf] = local_transfer_matrix_array(cood, ds, endpoint);
-        for (auto &M_leaf : M_leaf_array) {
-            M_leaf = to_parent_frame(M_leaf);
+        const egret::Matrix6Xd vec_out_array =
+            need_exit_vectors ? map_vector_array(cood.vector(), ds, endpoint) : egret::Matrix6Xd();
+        for (const size_t i : std::views::iota(0u, M_leaf_array.size())) {
+            const egret::Vector6d vec_out = need_exit_vectors ? vec_out_array.col(static_cast<Eigen::Index>(i)).eval()
+                                                              : egret::Vector6d::Zero().eval();
+            M_leaf_array[i] = to_parent_frame(M_leaf_array[i], vec_parent_in, vec_out);
         }
         return std::make_tuple(std::move(M_leaf_array), std::move(s_leaf));
     }
@@ -361,10 +390,17 @@ egret::Element::transfer_matrix_array(const std::optional<Coordinate> &cood0, co
     egret::Matrix6d M = egret::Matrix6d::Identity();
     Eigen::ArrayXd s_array;
     std::vector<egret::Matrix6d> M_array;
+    std::vector<egret::Vector6d> vec_out_list; // element-frame coordinates at the samples (geometric offset drift)
     for (const auto &elem : *elements_) {
         const auto [M_sub_array, s_sub_array] = elem->transfer_matrix_array(cood, ds, false);
         for (const auto &M_sub : M_sub_array) {
             M_array.push_back(M_sub * M); // include the transfer matrix accumulated upstream
+        }
+        if (need_exit_vectors) {
+            const auto cood_sub_array = std::get<0>(elem->transfer_array(cood, std::nullopt, std::nullopt, ds, false));
+            for (const auto j : std::views::iota(Eigen::Index{0}, static_cast<Eigen::Index>(s_sub_array.size()))) {
+                vec_out_list.push_back(cood_sub_array.vector_array().col(j));
+            }
         }
         const size_t prev_size = s_array.size();
         const size_t sub_size = s_sub_array.size();
@@ -379,9 +415,11 @@ egret::Element::transfer_matrix_array(const std::optional<Coordinate> &cood0, co
         s_array.conservativeResize(s_size + 1);
         s_array(s_size) = s;
         M_array.push_back(M);
+        vec_out_list.push_back(cood.vector());
     }
-    for (auto &M_entry : M_array) {
-        M_entry = to_parent_frame(M_entry);
+    for (const size_t i : std::views::iota(0u, M_array.size())) {
+        const egret::Vector6d vec_out = need_exit_vectors ? vec_out_list[i] : egret::Vector6d::Zero().eval();
+        M_array[i] = to_parent_frame(M_array[i], vec_parent_in, vec_out);
     }
     return std::make_tuple(M_array, s_array);
 }
@@ -398,7 +436,7 @@ egret::Vector6d egret::Element::dispersion(const std::optional<Coordinate> &cood
         // Leaf element: delta column of the transfer matrix without the trivial delta entry
         return eu::additive_dispersion(transfer_matrix(cood0, ds));
     }
-    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
+    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     std::optional<Dispersion> disp = Dispersion();
@@ -407,7 +445,7 @@ egret::Vector6d egret::Element::dispersion(const std::optional<Coordinate> &cood
     }
     cood.x(cood.x() + dx_);
     cood.y(cood.y() + dy_);
-    disp = eu::drift_dispersion(*disp, -ds_, cood);
+    disp = eu::drift_dispersion(*disp, -ds_, cood, offset_drift_geometric());
     return disp->vector();
 }
 
@@ -431,7 +469,7 @@ egret::Element::dispersion_array(const std::optional<Coordinate> &cood0, const d
         return std::make_tuple(disp_leaf, s_leaf);
     }
     double s = 0.0;
-    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_);
+    Coordinate cood = eu::drift_coordinate(cood0.value_or(Coordinate()), ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     std::optional<Dispersion> disp = Dispersion();
@@ -480,7 +518,7 @@ egret::Element::dispersion_array(const std::optional<Coordinate> &cood0, const d
         vec.row(egret::IDX_Y).array() += dy_;
         cood_track = CoordinateArray(vec, cood_track.s_array());
     }
-    disp_array = eu::drift_dispersion_array(disp_array, -ds_, cood_track);
+    disp_array = eu::drift_dispersion_array(disp_array, -ds_, cood_track, offset_drift_geometric());
     return std::make_tuple(disp_array.vector_array(), disp_array.s_array());
 }
 
@@ -495,13 +533,15 @@ egret::Element::dispersion_array(const std::optional<Coordinate> &cood0, const d
 std::tuple<egret::Coordinate, std::optional<egret::Envelope>, std::optional<egret::Dispersion>>
 egret::Element::transfer(const Coordinate &cood0, const std::optional<Envelope> &evlp0,
                          const std::optional<Dispersion> &disp0, const double ds) const noexcept(false) {
-    Coordinate cood = eu::drift_coordinate(cood0, ds_);
+    Coordinate cood = eu::drift_coordinate(cood0, ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     std::optional<Envelope> evlp =
-        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     std::optional<Dispersion> disp =
-        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     if (elements_) {
         for (const auto &elem : *elements_) {
             std::tie(cood, evlp, disp) = elem->transfer(cood, evlp, disp, ds);
@@ -512,12 +552,12 @@ egret::Element::transfer(const Coordinate &cood0, const std::optional<Envelope> 
     cood.x(cood.x() + dx_);
     cood.y(cood.y() + dy_);
     if (evlp) {
-        *evlp = eu::drift_envelope(*evlp, -ds_, cood);
+        *evlp = eu::drift_envelope(*evlp, -ds_, cood, offset_drift_geometric());
     }
     if (disp) {
-        *disp = eu::drift_dispersion(*disp, -ds_, cood);
+        *disp = eu::drift_dispersion(*disp, -ds_, cood, offset_drift_geometric());
     }
-    cood = eu::drift_coordinate(cood, -ds_);
+    cood = eu::drift_coordinate(cood, -ds_, offset_drift_geometric());
     return std::make_tuple(cood, evlp, disp);
 }
 
@@ -534,13 +574,15 @@ std::tuple<egret::CoordinateArray, std::optional<egret::EnvelopeArray>, std::opt
 egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Envelope> &evlp0,
                                const std::optional<Dispersion> &disp0, const double ds, const bool endpoint) const
     noexcept(false) {
-    Coordinate cood = eu::drift_coordinate(cood0, ds_);
+    Coordinate cood = eu::drift_coordinate(cood0, ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     std::optional<Envelope> evlp =
-        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     std::optional<Dispersion> disp =
-        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     std::optional<CoordinateArray> cood_array = std::nullopt;
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     std::optional<DispersionArray> disp_array = std::nullopt;
@@ -597,12 +639,12 @@ egret::Element::transfer_array(const Coordinate &cood0, const std::optional<Enve
     cood_array->x_array(cood_array->x_array() + dx_);
     cood_array->y_array(cood_array->y_array() + dy_);
     if (evlp_array) {
-        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_, *cood_array);
+        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_, *cood_array, offset_drift_geometric());
     }
     if (disp_array) {
-        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_, *cood_array);
+        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_, *cood_array, offset_drift_geometric());
     }
-    *cood_array = eu::drift_coordinate_array(*cood_array, -ds_);
+    *cood_array = eu::drift_coordinate_array(*cood_array, -ds_, offset_drift_geometric());
     return std::make_tuple(*cood_array, evlp_array, disp_array);
 }
 
@@ -684,7 +726,7 @@ egret::Matrix6d egret::Element::transfer_matrix_from_s(const double s, const egr
     if (s < 0. || s > length_) {
         throw std::out_of_range("s is out of range in this element.");
     }
-    Coordinate cood = eu::drift_coordinate(cood0, ds_);
+    Coordinate cood = eu::drift_coordinate(cood0, ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     if (elements_) {
@@ -702,10 +744,13 @@ egret::Matrix6d egret::Element::transfer_matrix_from_s(const double s, const egr
             }
             s_accum += elem->length();
         }
-        return to_parent_frame(M_total);
+        return to_parent_frame(M_total, cood0.vector(), cood.vector());
     }
     const auto elem = partial_element_from_s(s);
-    return to_parent_frame(elem->local_transfer_matrix(cood, ds));
+    const bool need_exit_vector = ds_ != 0.0 && offset_drift_geometric();
+    const egret::Vector6d vec_out =
+        need_exit_vector ? elem->map_vector(cood.vector(), ds) : egret::Vector6d::Zero().eval();
+    return to_parent_frame(elem->local_transfer_matrix(cood, ds), cood0.vector(), vec_out);
 }
 
 /**
@@ -737,13 +782,15 @@ egret::Element::transfer_from_s(const double s, const Coordinate &cood0, const s
     if (s < 0. || s > length_) {
         throw std::out_of_range("s is out of range in this element.");
     }
-    Coordinate cood = eu::drift_coordinate(cood0, ds_);
+    Coordinate cood = eu::drift_coordinate(cood0, ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     std::optional<Envelope> evlp =
-        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     std::optional<Dispersion> disp =
-        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     if (elements_) {
         double s_accum = 0.;
         for (const auto &elem : *elements_) {
@@ -761,12 +808,12 @@ egret::Element::transfer_from_s(const double s, const Coordinate &cood0, const s
     cood.x(cood.x() + dx_);
     cood.y(cood.y() + dy_);
     if (evlp) {
-        *evlp = eu::drift_envelope(*evlp, -ds_, cood);
+        *evlp = eu::drift_envelope(*evlp, -ds_, cood, offset_drift_geometric());
     }
     if (disp) {
-        *disp = eu::drift_dispersion(*disp, -ds_, cood);
+        *disp = eu::drift_dispersion(*disp, -ds_, cood, offset_drift_geometric());
     }
-    cood = eu::drift_coordinate(cood, -ds_);
+    cood = eu::drift_coordinate(cood, -ds_, offset_drift_geometric());
     return std::make_tuple(cood, evlp, disp);
 }
 
@@ -787,13 +834,15 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0, c
     if (s < 0. || s > length_) {
         throw std::out_of_range("s is out of range in this element.");
     }
-    Coordinate cood = eu::drift_coordinate(cood0, ds_);
+    Coordinate cood = eu::drift_coordinate(cood0, ds_, offset_drift_geometric());
     cood.x(cood.x() - dx_);
     cood.y(cood.y() - dy_);
     std::optional<Envelope> evlp =
-        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0)) : std::nullopt;
+        evlp0 ? std::optional<Envelope>(eu::drift_envelope(*evlp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     std::optional<Dispersion> disp =
-        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0)) : std::nullopt;
+        disp0 ? std::optional<Dispersion>(eu::drift_dispersion(*disp0, ds_, cood0, offset_drift_geometric()))
+              : std::nullopt;
     auto cood_array = CoordinateArray(egret::Matrix6Xd(egret::STATE_DIM, 0), Eigen::ArrayXd());
     std::optional<EnvelopeArray> evlp_array = std::nullopt;
     std::optional<DispersionArray> disp_array = std::nullopt;
@@ -874,12 +923,12 @@ egret::Element::transfer_array_from_s(const double s, const Coordinate &cood0, c
     cood_array.x_array(cood_array.x_array() + dx_);
     cood_array.y_array(cood_array.y_array() + dy_);
     if (evlp_array) {
-        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_, cood_array);
+        *evlp_array = eu::drift_envelope_array(*evlp_array, -ds_, cood_array, offset_drift_geometric());
     }
     if (disp_array) {
-        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_, cood_array);
+        *disp_array = eu::drift_dispersion_array(*disp_array, -ds_, cood_array, offset_drift_geometric());
     }
-    cood_array = eu::drift_coordinate_array(cood_array, -ds_);
+    cood_array = eu::drift_coordinate_array(cood_array, -ds_, offset_drift_geometric());
     return std::make_tuple(cood_array, evlp_array, disp_array);
 }
 

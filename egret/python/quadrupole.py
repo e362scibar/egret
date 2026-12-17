@@ -30,6 +30,7 @@ from .dispersionarray import DispersionArray
 from .drift import Drift
 from .rigor_util import RigorForce
 from .linear_magnet_util import STATE_DIM, PlaneStrength, linear_magnet_map, rotation6
+from .geometric_util import quadrupole_dispersion, quadrupole_matrix
 import numpy as np
 import numpy.typing as npt
 from typing import Final, Tuple
@@ -290,6 +291,108 @@ class Quadrupole(QuadruopoleABC, Element):
         '''
         strength_x, strength_y = self._plane_strengths()
         return linear_magnet_map(vec0, s, strength_x, strength_y, self._tilt)
+
+    def _geometric_steering_offset(self) -> npt.NDArray[np.floating]:
+        '''
+        Offset (x, y) of the magnetic center that realizes the steering kick in the geometric method [m].
+
+        Evaluated once at delta = 0 from the geometric transfer matrix: c = -B^-1 kick, where B is the (x', y') x (x, y)
+        block. Zero for a negligible gradient, no kick, or zero length.
+
+        Raises:
+            ValueError: If the transfer block is singular and a kick is requested.
+        '''
+        kick = np.array([self._kick_x, self._kick_y])
+        if abs(self._k1) < K1_IGNORE_THRESHOLD or not np.any(kick) or self._length == 0.:
+            return np.zeros(2)
+        tmat = quadrupole_matrix(self._length, self._k1, self._tilt)
+        block = np.array([[tmat[1, 0], tmat[1, 2]], [tmat[3, 0], tmat[3, 2]]])
+        if abs(np.linalg.det(block)) < K1_IGNORE_THRESHOLD:
+            raise ValueError('Steering kick cannot be realized: the quadrupole transfer block is singular.')
+        return -np.linalg.solve(block, kick)
+
+    def _geometric_distributed_kick(self, s: float, delta: float) -> npt.NDArray[np.floating]:
+        '''
+        Distributed dipole kick over the first s meters for a negligible gradient (scaled by 1 / (1 + delta)).
+        '''
+        if self._length == 0.:
+            return np.zeros(4)
+        kx, ky = self._kick_x / (1. + delta), self._kick_y / (1. + delta)
+        return np.array([0.5 * kx * s**2 / self._length, kx * s / self._length,
+                         0.5 * ky * s**2 / self._length, ky * s / self._length])
+
+    def _geometric_dispersion_at(self, vec: npt.NDArray[np.floating], length: float, delta: float) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Additive dispersion of a section for a vector relative to the magnetic center (geometric method).
+        '''
+        disp = quadrupole_dispersion(vec, length, self._k1, delta, self._tilt)
+        if abs(self._k1) < K1_IGNORE_THRESHOLD:
+            disp = disp - self._geometric_distributed_kick(length, delta) / (1. + delta)
+        return disp
+
+    def _geometric_section(self, geometric: npt.NDArray[np.floating], length: float) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric map of a section: the vector after the section and the matrix (the section ends at length).
+        '''
+        delta = geometric[5]
+        steer = self._geometric_steering_offset()
+        rel = geometric[:4].copy()
+        rel[0] -= steer[0]
+        rel[2] -= steer[1]
+        tmat = quadrupole_matrix(length, self._k1 / (1. + delta), self._tilt)
+        out = tmat @ rel
+        if abs(self._k1) < K1_IGNORE_THRESHOLD:
+            out = out + self._geometric_distributed_kick(length, delta)
+        out[0] += steer[0]
+        out[2] += steer[1]
+        return out, tmat
+
+    def _geometric_relative(self, geometric: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        '''
+        Vector (x, x', y, y') relative to the magnetic center.
+        '''
+        steer = self._geometric_steering_offset()
+        rel = geometric[:4].copy()
+        rel[0] -= steer[0]
+        rel[2] -= steer[1]
+        return rel
+
+    def _geometric_map_vector(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map of the quadrupole: the v0.3.3 map at k1 / (1 + delta) about the shifted magnetic center.
+        '''
+        return self._geometric_section(geometric, self._length)[0]
+
+    def _geometric_map_vector_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                    endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map array along the quadrupole, shape (4, N).
+        '''
+        return np.array([self._geometric_section(geometric, s)[0] for s in self.s_array(ds, endpoint)]).T
+
+    def _geometric_local_transfer_matrix(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrix and additive dispersion (v0.3.3) of the quadrupole.
+        '''
+        tmat = quadrupole_matrix(self._length, self._k1 / (1. + geometric[5]), self._tilt)
+        disp = self._geometric_dispersion_at(self._geometric_relative(geometric), self._length, geometric[5])
+        return tmat, disp
+
+    def _geometric_local_transfer_matrix_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                               endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrices and additive dispersions along the quadrupole.
+        '''
+        s_ary = self.s_array(ds, endpoint)
+        rel = self._geometric_relative(geometric)
+        delta = geometric[5]
+        tmat = np.array([quadrupole_matrix(s, self._k1 / (1. + delta), self._tilt) for s in s_ary])
+        disp = np.array([self._geometric_dispersion_at(rel, s, delta) for s in s_ary])
+        return tmat, disp, s_ary
 
     def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''

@@ -236,6 +236,47 @@ public:
     /// @return Final canonical vector.
     egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds = 0.1) const noexcept(false) override;
 
+    /// @brief Result of a geometric integration step: transfer matrix, final (x, x', y, y') and additive dispersion.
+    struct GeometricStep {
+        std::optional<Eigen::Matrix4d> tmat;
+        Eigen::Vector4d vec;
+        std::optional<Eigen::Vector4d> disp;
+    };
+
+    /// @brief Strengths (k0, k1) of the geometric tracking method: get_k() scaled by 1 / (1 + delta) as in v0.3.3.
+    /// @param vec Geometric vector (x, x', y, y').
+    /// @param delta Relative momentum deviation.
+    /// @return Dipole and quadrupole strengths.
+    std::tuple<std::complex<double>, std::complex<double>> geometric_k(const Eigen::Vector4d &vec, double delta) const;
+
+    /// @brief One integration step of the geometric tracking method with the current integration method (v0.3.3).
+    /// @param vec Geometric vector (x, x', y, y') at the entrance of the step.
+    /// @param delta Relative momentum deviation.
+    /// @param ds Step size [m].
+    /// @param tmat_flag Compute the transfer matrix if true.
+    /// @param disp_flag Compute the additive dispersion if true.
+    /// @return Transfer matrix, final vector and additive dispersion.
+    GeometricStep geometric_step(const Eigen::Vector4d &vec, double delta, double ds, bool tmat_flag,
+                                 bool disp_flag) const noexcept(false);
+
+    /// @brief Geometric map of the nonlinear multipole, integrated step by step.
+    Eigen::Vector4d geometric_map_vector(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric map array along the nonlinear multipole, 4 x N.
+    Eigen::Matrix<double, 4, Eigen::Dynamic> geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                        double ds = 0.1, bool endpoint = true) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrix and additive dispersion (v0.3.3) of the nonlinear multipole.
+    GeometricMatrix geometric_local_transfer_matrix(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrices and additive dispersions along the nonlinear multipole.
+    std::tuple<std::vector<GeometricMatrix>, Eigen::ArrayXd>
+    geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds = 0.1,
+                                          bool endpoint = false) const noexcept(false) override;
+
     /// @brief Force and gradient from get_k() (sextupole, octupole, steering coil), in the element frame.
     egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;
 

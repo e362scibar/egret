@@ -198,6 +198,24 @@ public:
     egret::Matrix6Xd canonical2_map_vector_array(const egret::Vector6d &vec0, double ds = 0.1,
                                                  bool endpoint = false) const noexcept(false) override;
 
+    /// @brief Geometric map of the steering magnet: a uniform kick kick / (1 + delta) over its length.
+    Eigen::Vector4d geometric_map_vector(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric map array along the steering magnet, 4 x N.
+    Eigen::Matrix<double, 4, Eigen::Dynamic> geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                        double ds = 0.1, bool endpoint = false) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrix (drift) and additive dispersion -kick / (1 + delta) of the magnet.
+    GeometricMatrix geometric_local_transfer_matrix(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrices and additive dispersions along the steering magnet.
+    std::tuple<std::vector<GeometricMatrix>, Eigen::ArrayXd>
+    geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds = 0.1,
+                                          bool endpoint = false) const noexcept(false) override;
+
     /**
      * @brief Clone the Steering object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Steering object

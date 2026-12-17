@@ -29,13 +29,15 @@ from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .rigor_util import RigorForce, ZERO_FORCE, rigor_step, rigor_thin_kick, step_count
 from .drift_util import drift_map, drift_jacobian, IDX_DELTA, IDX_Z, STATE_DIM, ZERO_VECTOR
+from .geometric_util import (TRANSVERSE_DIM, geometric_jacobian, geometric_jacobian_to_canonical, to_canonical,
+                             to_geometric)
 import numpy as np
 import numpy.typing as npt
 from typing import List, Tuple
 
 INTEGRATION_METHODS = ('midpoint', 'rk4', 'symplectic1', 'symplectic2', 'symplectic4')
 DEFAULT_INTEGRATION_METHOD = 'symplectic4'
-TRACKING_METHODS = ('canonical2', 'canonical_rigor')
+TRACKING_METHODS = ('canonical2', 'canonical_rigor', 'geometric')
 DEFAULT_TRACKING_METHOD = 'canonical_rigor'
 ELECTRON_REST_ENERGY_EV = 510998.95
 
@@ -118,7 +120,7 @@ class Element(ElementABC, Object):
     @property
     def tracking_method(self) -> str:
         '''
-        Tracking method ('canonical2' or 'canonical_rigor') of this element.
+        Tracking method ('canonical2', 'canonical_rigor' or 'geometric') of this element.
 
         For a composite element, the value last given to the setter.
         '''
@@ -135,7 +137,7 @@ class Element(ElementABC, Object):
         Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring.update() again.
 
         Args:
-            method str: Tracking method ('canonical2' or 'canonical_rigor').
+            method str: Tracking method ('canonical2', 'canonical_rigor' or 'geometric').
 
         Raises:
             ValueError: If the method name is unknown.
@@ -415,13 +417,17 @@ class Element(ElementABC, Object):
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
         cood = self._to_element_frame(cood0)
+        vec_parent_in = cood0.vector if cood0 is not None else ZERO_VECTOR
         if self._elements is None:
-            return self._to_parent_frame(self._local_transfer_matrix(cood, ds))
+            tmat_leaf = self._local_transfer_matrix(cood, ds)
+            # The exit coordinate is only needed by the geometric offset drift
+            vec_out = self.map_vector(cood.vector, ds) if self._ds != 0.0 and self._geometric_offsets() else None
+            return self._to_parent_frame(tmat_leaf, vec_parent_in, vec_out)
         tmat = np.eye(6)
         for elem in self._elements:
             tmat = np.dot(elem.transfer_matrix(cood, ds), tmat)
             cood, _, _ = elem.transfer(cood, None, None, ds)
-        return self._to_parent_frame(tmat)
+        return self._to_parent_frame(tmat, vec_parent_in, cood.vector)
 
     def _rigor_curvature(self) -> float:
         '''
@@ -557,6 +563,8 @@ class Element(ElementABC, Object):
         '''
         if self._tracking_method == 'canonical_rigor':
             return self._rigor_local_transfer_matrix(cood0, ds)
+        if self._tracking_method == 'geometric':
+            return self._geometric_canonical_local_transfer_matrix(cood0, ds)
         tmat = np.array(self._canonical2_local_transfer_matrix(cood0, ds), dtype=float)
         tmat[IDX_Z, IDX_DELTA] += self.phase_slip * self._length
         return tmat
@@ -578,6 +586,8 @@ class Element(ElementABC, Object):
         '''
         if self._tracking_method == 'canonical_rigor':
             return self._rigor_local_transfer_matrix_array(cood0, ds, endpoint)
+        if self._tracking_method == 'geometric':
+            return self._geometric_canonical_local_transfer_matrix_array(cood0, ds, endpoint)
         tmat_array, s_array = self._canonical2_local_transfer_matrix_array(cood0, ds, endpoint)
         tmat_array = np.array(tmat_array, dtype=float)
         tmat_array[:, IDX_Z, IDX_DELTA] += self.phase_slip * np.asarray(s_array)
@@ -603,19 +613,39 @@ class Element(ElementABC, Object):
         Map a parent-frame coordinate into the element frame: longitudinal drift, then the transverse offsets.
         A zero coordinate is used if cood0 is omitted. The input is not modified.
         '''
-        cood, _, _ = self.drift_transfer(self._ds, cood0 if cood0 is not None else Coordinate(), None, None)
+        cood, _, _ = self.drift_transfer(self._ds, cood0 if cood0 is not None else Coordinate(), None, None, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         return cood
 
-    def _to_parent_frame(self, tmat: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+    def _geometric_offsets(self) -> bool:
+        '''
+        Whether the longitudinal offset ds is applied as the geometric drift x += L px / (1 + delta).
+        '''
+        return self._tracking_method == 'geometric'
+
+    def _to_parent_frame(self, tmat: npt.NDArray[np.floating], vec_parent_in: npt.NDArray[np.floating] = None,
+                         vec_local_out: npt.NDArray[np.floating] = None) -> npt.NDArray[np.floating]:
         '''
         Convert element-frame transfer matrices (shape (6, 6) or (N, 6, 6)) into parent-frame ones: D(-ds) M D(ds).
+
+        The canonical drift Jacobian is constant; the geometric one depends on (px, py, delta), so the geometric
+        conversion evaluates D(ds) at the parent-frame entrance and D(-ds) at the element-frame exit.
+
+        Args:
+            tmat npt.NDArray[np.floating]: Element-frame transfer matrices.
+            vec_parent_in npt.NDArray[np.floating]: Canonical vector at the entrance in the parent frame, shape (6,)
+                (geometric method only).
+            vec_local_out npt.NDArray[np.floating]: Canonical vector(s) at the exit in the element frame, shape (6,)
+                or (6, N) (geometric method only).
         '''
         if self._ds == 0.0:
             return tmat
-        # The drift Jacobian is linear, so it does not depend on the coordinate
-        return drift_jacobian(-self._ds, ZERO_VECTOR) @ tmat @ drift_jacobian(self._ds, ZERO_VECTOR)
+        if not self._geometric_offsets():
+            # The drift Jacobian is linear, so it does not depend on the coordinate
+            return drift_jacobian(-self._ds, ZERO_VECTOR) @ tmat @ drift_jacobian(self._ds, ZERO_VECTOR)
+        return (drift_jacobian(-self._ds, vec_local_out, True) @ tmat
+                @ drift_jacobian(self._ds, vec_parent_in, True))
 
     def transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = True) \
         -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
@@ -633,11 +663,16 @@ class Element(ElementABC, Object):
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
         cood = self._to_element_frame(cood0)
+        vec_parent_in = cood0.vector if cood0 is not None else ZERO_VECTOR
+        # Exit coordinates are only needed by the geometric offset drift
+        need_exit_vectors = self._ds != 0.0 and self._geometric_offsets()
         if self._elements is None:
             tmat_leaf, s_leaf = self._local_transfer_matrix_array(cood, ds, endpoint)
-            return self._to_parent_frame(tmat_leaf), s_leaf
+            vec_out = self.map_vector_array(cood.vector, ds, endpoint) if need_exit_vectors else None
+            return self._to_parent_frame(tmat_leaf, vec_parent_in, vec_out), s_leaf
         tmat = np.eye(6)
         tmat_arrays = []
+        vec_out_arrays = []
         s_arrays = []
         s0 = 0.0
         for i, elem in enumerate(self._elements):
@@ -645,14 +680,18 @@ class Element(ElementABC, Object):
             if tmat_elem.shape[0] != s_elem.shape[0]:
                 raise ValueError(f'transfer_matrix_array: shape mismatch name={elem.name}, len(tmat)={tmat_elem.shape[0]}, len(s)={s_elem.shape[0]}')
             tmat_arrays.append(np.matmul(tmat_elem, tmat))
+            if need_exit_vectors:
+                vec_out_arrays.append(elem.transfer_array(cood, None, None, ds, False)[0].vector)
             s_arrays.append(s_elem + s0)
             s0 += elem.length
             tmat = elem.transfer_matrix(cood, ds) @ tmat
             cood, _, _ = elem.transfer(cood, None, None, ds)
         if endpoint:
             tmat_arrays.append(tmat[np.newaxis, :, :])
+            vec_out_arrays.append(cood.vector[:, np.newaxis])
             s_arrays.append(np.array([s0]))
-        return self._to_parent_frame(np.concatenate(tmat_arrays, axis=0)), np.hstack(s_arrays)
+        vec_out = np.hstack(vec_out_arrays) if need_exit_vectors else None
+        return self._to_parent_frame(np.concatenate(tmat_arrays, axis=0), vec_parent_in, vec_out), np.hstack(s_arrays)
 
     def dispersion(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
@@ -670,7 +709,7 @@ class Element(ElementABC, Object):
         cood = cood0 if cood0 is not None else Coordinate()
         if self._elements is None:
             return self._additive_dispersion(self.transfer_matrix(cood, ds))
-        cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
+        cood, _, _ = self.drift_transfer(self._ds, cood, None, None, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         disp = Dispersion()
@@ -678,7 +717,7 @@ class Element(ElementABC, Object):
             cood, _, disp = elem.transfer(cood, None, disp, ds)
         cood.x += self._dx
         cood.y += self._dy
-        _, _, disp = self.drift_transfer(-self._ds, cood, None, disp)
+        _, _, disp = self.drift_transfer(-self._ds, cood, None, disp, geometric=self._geometric_offsets())
         return disp.vector
 
     def dispersion_array(self, cood0: Coordinate = None, ds: float = 0.1, endpoint: bool = False) \
@@ -701,7 +740,7 @@ class Element(ElementABC, Object):
             tmat, s = self.transfer_matrix_array(cood, ds, endpoint)
             return self._additive_dispersion_array(tmat), s
         disp = Dispersion()
-        cood, _, _ = self.drift_transfer(self._ds, cood, None, None)
+        cood, _, _ = self.drift_transfer(self._ds, cood, None, None, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         s0 = 0.
@@ -735,7 +774,7 @@ class Element(ElementABC, Object):
         if self._ds != 0.:
             coodarray = CoordinateArray(coodarray.vector + np.array([[self._dx], [0.], [self._dy], [0.], [0.], [0.]]),
                                         coodarray.s)
-        _, _, disparray = self.drift_transfer_array(-self._ds, coodarray, None, disparray)
+        _, _, disparray = self.drift_transfer_array(-self._ds, coodarray, None, disparray, geometric=self._geometric_offsets())
         return disparray.vector, disparray.s
 
     @staticmethod
@@ -797,7 +836,8 @@ class Element(ElementABC, Object):
         return out
 
     @classmethod
-    def drift_transfer(cls, length: float, cood0: Coordinate = None, evlp0: Envelope = None, disp0: Dispersion = None) \
+    def drift_transfer(cls, length: float, cood0: Coordinate = None, evlp0: Envelope = None, disp0: Dispersion = None,
+                       geometric: bool = False) \
         -> Tuple[Coordinate, Envelope, Dispersion]:
         '''
         Transfer the coordinate, envelope, and dispersion through a drift space of the specified length.
@@ -808,6 +848,7 @@ class Element(ElementABC, Object):
             cood0 Coordinate: Initial coordinate (optional).
             evlp0 Envelope: Initial beam envelope (optional).
             disp0 Dispersion: Initial dispersion (optional).
+            geometric bool: If True, use the geometric drift x += L px / (1 + delta).
 
         Returns:
             Coordinate: Coordinate after the drift space (if cood0 is provided).
@@ -820,16 +861,16 @@ class Element(ElementABC, Object):
             disp = disp0.copy() if disp0 is not None else None
             return cood, evlp, disp
         vec0 = cood0.vector if cood0 is not None else np.zeros(6)
-        jac = drift_jacobian(length, vec0)
+        jac = drift_jacobian(length, vec0, geometric)
         if cood0 is None:
             cood1 = None
         else:
-            cood1 = Coordinate(drift_map(length, vec0), cood0.s)
+            cood1 = Coordinate(drift_map(length, vec0, geometric), cood0.s)
         if evlp0 is None:
             evlp1 = None
         else:
             tmat = jac[:4, :4]
-            leff = length
+            leff = tmat[0, 1]
             cov = tmat @ evlp0.cov @ tmat.T
             M = np.array([[1., leff], [0., 1.]])
             M_ = np.array([[1., -leff], [0., 1.]])
@@ -846,7 +887,8 @@ class Element(ElementABC, Object):
         return cood1, evlp1, disp1
 
     @classmethod
-    def drift_transfer_array(cls, length: float, cood0: CoordinateArray = None, evlp0: EnvelopeArray = None, disp0: DispersionArray = None) \
+    def drift_transfer_array(cls, length: float, cood0: CoordinateArray = None, evlp0: EnvelopeArray = None,
+                             disp0: DispersionArray = None, geometric: bool = False) \
         -> Tuple[CoordinateArray, EnvelopeArray, DispersionArray]:
         '''
         Transfer the coordinate array, envelope array, and dispersion array through a drift space of the specified length.
@@ -857,6 +899,7 @@ class Element(ElementABC, Object):
             cood0 CoordinateArray: Initial coordinate array (optional).
             evlp0 EnvelopeArray: Initial beam envelope array (optional).
             disp0 DispersionArray: Initial dispersion array (optional).
+            geometric bool: If True, use the geometric drift x += L px / (1 + delta).
 
         Returns:
             CoordinateArray: Coordinate array after the drift space (if cood0 is provided).
@@ -867,16 +910,16 @@ class Element(ElementABC, Object):
             return cood0, evlp0, disp0
         n = len(evlp0.s) if evlp0 is not None else (len(disp0.s) if disp0 is not None else len(cood0.s))
         vecs = cood0.vector if cood0 is not None else np.zeros((6, n))
-        jac = drift_jacobian(length, vecs)  # (N, 6, 6)
+        jac = drift_jacobian(length, vecs, geometric)  # (N, 6, 6)
         if cood0 is None:
             cood1 = None
         else:
-            cood1 = CoordinateArray(drift_map(length, vecs), cood0.s)
+            cood1 = CoordinateArray(drift_map(length, vecs, geometric), cood0.s)
         if evlp0 is None:
             evlp1 = None
         else:
             tmat = jac[:, :4, :4]
-            leff = length
+            leff = tmat[:, 0, 1]
             cov = np.einsum('nij,njk,nlk->nil', tmat, evlp0.cov, tmat)
             M = np.zeros((n, 2, 2))
             M[:, 0, 0] = M[:, 1, 1] = 1.
@@ -913,7 +956,7 @@ class Element(ElementABC, Object):
             Envelope: Beam envelope after the element (if evlp0 is provided).
             Dispersion: Dispersion after the element (if disp0 is provided).
         '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
+        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         if self._elements is not None:
@@ -924,7 +967,7 @@ class Element(ElementABC, Object):
             cood1, evlp1, disp1 = self._propagate_leaf(cood, evlp, disp, ds)
         cood1.x += self._dx
         cood1.y += self._dy
-        cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
+        cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1, geometric=self._geometric_offsets())
         return cood1, evlp1, disp1
 
     def map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
@@ -941,9 +984,102 @@ class Element(ElementABC, Object):
         '''
         if self._tracking_method == 'canonical_rigor':
             return self._rigor_map_vector(vec0, ds)
+        if self._tracking_method == 'geometric':
+            return self._geometric_canonical_map_vector(vec0, ds)
         out = np.array(self._canonical2_map_vector(vec0, ds), dtype=float)
         out[IDX_Z] += self.phase_slip * self._length * vec0[IDX_DELTA]
         return out
+
+    def _geometric_map_vector(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Geometric map of a leaf: (x, x', y, y') after the element. Leaf classes override it.
+
+        Args:
+            geometric npt.NDArray[np.floating]: Geometric state (x, x', y, y', z, delta) in the element frame.
+            ds float: Maximum step size [m].
+
+        Returns:
+            npt.NDArray[np.floating]: Transverse vector (x, x', y, y') at the end of the element, shape (4,).
+        '''
+        raise NotImplementedError(f'map_vector: the geometric tracking method is not implemented for {self._name}.')
+
+    def _geometric_map_vector_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                    endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map array of a leaf, shape (4, N). Leaf classes override it.
+        '''
+        raise NotImplementedError(
+            f'map_vector_array: the geometric tracking method is not implemented for {self._name}.')
+
+    def _geometric_local_transfer_matrix(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric 4x4 transfer matrix at fixed delta and additive dispersion (shape (4,)) of a leaf.
+        Leaf classes override it.
+        '''
+        raise NotImplementedError(
+            f'local_transfer_matrix: the geometric tracking method is not implemented for {self._name}.')
+
+    def _geometric_local_transfer_matrix_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                               endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrices (N, 4, 4), additive dispersions (N, 4), and positions (N,) of a leaf.
+        Leaf classes override it.
+        '''
+        raise NotImplementedError(
+            f'local_transfer_matrix_array: the geometric tracking method is not implemented for {self._name}.')
+
+    @staticmethod
+    def _with_transverse(geometric: npt.NDArray[np.floating], transverse: npt.NDArray[np.floating]) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Geometric state(s) with the transverse part replaced; z and delta are unchanged. transverse has shape (4,)
+        or (4, N); the result has shape (6,) or (6, N).
+        '''
+        transverse = np.asarray(transverse, dtype=float)
+        out = np.repeat(np.asarray(geometric, dtype=float)[:, np.newaxis], transverse.shape[-1], axis=1) \
+            if transverse.ndim == 2 else np.array(geometric, dtype=float)
+        out[:TRANSVERSE_DIM] = transverse
+        return out
+
+    def _geometric_canonical_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Canonical map of a leaf for the geometric tracking method (converts to geometric variables and back).
+        '''
+        geometric = to_geometric(vec0)
+        return to_canonical(self._with_transverse(geometric, self._geometric_map_vector(geometric, ds)))
+
+    def _geometric_canonical_map_vector_array(self, vec0: npt.NDArray[np.floating], ds: float = 0.1,
+                                              endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Canonical map array of a leaf for the geometric tracking method, shape (6, N).
+        '''
+        geometric = to_geometric(vec0)
+        return to_canonical(self._with_transverse(geometric, self._geometric_map_vector_array(geometric, ds, endpoint)))
+
+    def _geometric_canonical_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Element-frame canonical Jacobian of a leaf for the geometric tracking method.
+        '''
+        geometric = to_geometric(cood0.vector if cood0 is not None else ZERO_VECTOR)
+        tmat, disp = self._geometric_local_transfer_matrix(geometric, ds)
+        geometric_out = self._with_transverse(geometric, self._geometric_map_vector(geometric, ds))
+        return geometric_jacobian_to_canonical(geometric_jacobian(tmat, disp), geometric, geometric_out)
+
+    def _geometric_canonical_local_transfer_matrix_array(self, cood0: Coordinate = None, ds: float = 0.1,
+                                                         endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Element-frame canonical Jacobians (N, 6, 6) and positions (N,) of a leaf for the geometric tracking method.
+        '''
+        geometric = to_geometric(cood0.vector if cood0 is not None else ZERO_VECTOR)
+        tmat, disp, s_ary = self._geometric_local_transfer_matrix_array(geometric, ds, endpoint)
+        geometric_out = self._with_transverse(geometric, self._geometric_map_vector_array(geometric, ds, endpoint))
+        return geometric_jacobian_to_canonical(geometric_jacobian(tmat, disp), geometric, geometric_out), s_ary
 
     def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
@@ -966,6 +1102,8 @@ class Element(ElementABC, Object):
         '''
         if self._tracking_method == 'canonical_rigor':
             return self._rigor_map_vector_array(vec0, ds, endpoint)
+        if self._tracking_method == 'geometric':
+            return self._geometric_canonical_map_vector_array(vec0, ds, endpoint)
         out = np.array(self._canonical2_map_vector_array(vec0, ds, endpoint), dtype=float)
         out[IDX_Z, :] += self.phase_slip * self.s_array(ds, endpoint) * vec0[IDX_DELTA]
         return out
@@ -1031,7 +1169,7 @@ class Element(ElementABC, Object):
             EnvelopeArray: Beam envelope array along the element (if evlp0 is provided).
             DispersionArray: Dispersion array along the element (if disp0 is provided).
         '''
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
+        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         if self._elements is not None:
@@ -1070,7 +1208,7 @@ class Element(ElementABC, Object):
             cood1, evlp1, disp1 = self._propagate_leaf_array(cood, evlp, disp, ds, endpoint)
         cood1.x += self._dx
         cood1.y += self._dy
-        cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
+        cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1, geometric=self._geometric_offsets())
         return cood1, evlp1, disp1
 
     def radiation_integrals(self, cood0: Coordinate, evlp0: Envelope, disp0: Dispersion, ds: float = 0.1) \
@@ -1163,7 +1301,7 @@ class Element(ElementABC, Object):
         '''
         if s < 0. or s > self._length:
             raise ValueError(f'Longitudinal position out of range. s={s}, length={self._length}')
-        cood, _, _ = self.drift_transfer(self._ds, cood0, None, None)
+        cood, _, _ = self.drift_transfer(self._ds, cood0, None, None, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         if self._elements is not None:
@@ -1177,10 +1315,11 @@ class Element(ElementABC, Object):
                     tmat = np.dot(tmat_elem, tmat)
                     cood, _, _ = elem.transfer(cood, ds=ds)
                 s0 += elem._length
-            return self._to_parent_frame(tmat)
+            return self._to_parent_frame(tmat, cood0.vector, cood.vector)
         else:
             elem = self.partial_element_from_s(s)
-            return self._to_parent_frame(elem._local_transfer_matrix(cood, ds))
+            vec_out = elem.map_vector(cood.vector, ds) if self._ds != 0.0 and self._geometric_offsets() else None
+            return self._to_parent_frame(elem._local_transfer_matrix(cood, ds), cood0.vector, vec_out)
 
     def transfer_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None, ds: float = 0.1) \
         -> Tuple[Coordinate, Envelope, Dispersion]:
@@ -1201,7 +1340,7 @@ class Element(ElementABC, Object):
         '''
         if s < 0. or s > self._length:
             raise ValueError(f'Initial coordinate s out of range. s={s}, length={self._length}')
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
+        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         if self._elements is not None:
@@ -1218,7 +1357,7 @@ class Element(ElementABC, Object):
             cood1, evlp1, disp1 = elem._propagate_leaf(cood, evlp, disp, ds)
         cood1.x += self._dx
         cood1.y += self._dy
-        cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1)
+        cood1, evlp1, disp1 = self.drift_transfer(-self._ds, cood1, evlp1, disp1, geometric=self._geometric_offsets())
         return cood1, evlp1, disp1
 
     def transfer_array_from_s(self, s: float, cood0: Coordinate, evlp0: Envelope = None, disp0: Dispersion = None,
@@ -1242,7 +1381,7 @@ class Element(ElementABC, Object):
         '''
         if s < 0. or s > self._length:
             raise ValueError(f'Initial coordinate s out of range. s={s}, length={self._length}')
-        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0)
+        cood, evlp, disp = self.drift_transfer(self._ds, cood0, evlp0, disp0, geometric=self._geometric_offsets())
         cood.x -= self._dx
         cood.y -= self._dy
         if self._elements is not None:
@@ -1279,7 +1418,7 @@ class Element(ElementABC, Object):
             cood1, evlp1, disp1 = elem._propagate_leaf_array(cood, evlp, disp, ds, endpoint)
         cood1.x += self._dx
         cood1.y += self._dy
-        cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1)
+        cood1, evlp1, disp1 = self.drift_transfer_array(-self._ds, cood1, evlp1, disp1, geometric=self._geometric_offsets())
         return cood1, evlp1, disp1
 
     def get_element(self, indices: int | Tuple[int, ...]) -> Element:

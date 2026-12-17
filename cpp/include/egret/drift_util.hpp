@@ -42,12 +42,15 @@ namespace egret::util {
  * @brief Exact drift map in canonical variables (strict second-order Hamiltonian H = (px^2 + py^2) / 2).
  * @param vec Canonical vector (x, px, y, py, z, delta).
  * @param length Drift length [m].
+ * @param geometric If true, use the geometric drift x += L px / (1 + delta) instead.
  * @return Canonical vector after the drift.
  */
-    inline egret::Vector6d drift_map(const egret::Vector6d &vec, const double length) {
+    inline egret::Vector6d drift_map(const egret::Vector6d &vec, const double length, const bool geometric = false) {
         egret::Vector6d out = vec;
-        out(egret::IDX_X) += length * vec(egret::IDX_PX);
-        out(egret::IDX_Y) += length * vec(egret::IDX_PY);
+        // The geometric drift advances the position by the slope x' = px / (1 + delta)
+        const double slope_scale = geometric ? 1.0 / (1.0 + vec(egret::IDX_DELTA)) : 1.0;
+        out(egret::IDX_X) += length * slope_scale * vec(egret::IDX_PX);
+        out(egret::IDX_Y) += length * slope_scale * vec(egret::IDX_PY);
         return out;
     }
 
@@ -55,13 +58,22 @@ namespace egret::util {
  * @brief Jacobian of the drift map at the given canonical vector.
  * @param vec Canonical vector (x, px, y, py, z, delta).
  * @param length Drift length [m].
+ * @param geometric If true, differentiate the geometric drift map.
  * @return 6 x 6 Jacobian.
  */
-    inline egret::Matrix6d drift_matrix(const egret::Vector6d &vec, const double length) {
-        (void)vec; // the strict second-order drift map is linear and does not depend on the vector
+    inline egret::Matrix6d drift_matrix(const egret::Vector6d &vec, const double length, const bool geometric = false) {
         egret::Matrix6d M = egret::Matrix6d::Identity();
-        M(egret::IDX_X, egret::IDX_PX) = length;
-        M(egret::IDX_Y, egret::IDX_PY) = length;
+        if (!geometric) {
+            // the strict second-order drift map is linear and does not depend on the vector
+            M(egret::IDX_X, egret::IDX_PX) = length;
+            M(egret::IDX_Y, egret::IDX_PY) = length;
+            return M;
+        }
+        const double inv_scale = 1.0 / (1.0 + vec(egret::IDX_DELTA));
+        M(egret::IDX_X, egret::IDX_PX) = length * inv_scale;
+        M(egret::IDX_Y, egret::IDX_PY) = length * inv_scale;
+        M(egret::IDX_X, egret::IDX_DELTA) = -length * vec(egret::IDX_PX) * inv_scale * inv_scale;
+        M(egret::IDX_Y, egret::IDX_DELTA) = -length * vec(egret::IDX_PY) * inv_scale * inv_scale;
         return M;
     }
 
@@ -89,43 +101,46 @@ namespace egret::util {
         return out;
     }
 
-    inline egret::Coordinate drift_coordinate(const egret::Coordinate &cood, const double length) {
+    inline egret::Coordinate drift_coordinate(const egret::Coordinate &cood, const double length,
+                                              const bool geometric = false) {
         if (length == 0.0) {
             return cood;
         }
-        return egret::Coordinate(drift_map(cood.vector(), length), cood.s());
+        return egret::Coordinate(drift_map(cood.vector(), length, geometric), cood.s());
     }
 
-    inline egret::CoordinateArray drift_coordinate_array(const egret::CoordinateArray &cood_array,
-                                                         const double length) {
+    inline egret::CoordinateArray drift_coordinate_array(const egret::CoordinateArray &cood_array, const double length,
+                                                         const bool geometric = false) {
         if (length == 0.0) {
             return cood_array;
         }
         egret::Matrix6Xd vec_array = cood_array.vector_array();
         for (const auto i : std::views::iota(0, static_cast<int>(vec_array.cols()))) {
-            vec_array.col(i) = drift_map(cood_array.vector_array().col(i), length);
+            vec_array.col(i) = drift_map(cood_array.vector_array().col(i), length, geometric);
         }
         return egret::CoordinateArray(vec_array, cood_array.s_array());
     }
 
     /// @brief Propagate a dispersion through a drift that starts at the given coordinate.
     inline egret::Dispersion drift_dispersion(const egret::Dispersion &disp, const double length,
-                                              const egret::Coordinate &cood) {
+                                              const egret::Coordinate &cood, const bool geometric = false) {
         if (length == 0.0) {
             return disp;
         }
-        return egret::Dispersion(propagate_dispersion(drift_matrix(cood.vector(), length), disp.vector()), disp.s());
+        return egret::Dispersion(propagate_dispersion(drift_matrix(cood.vector(), length, geometric), disp.vector()),
+                                 disp.s());
     }
 
     /// @brief Propagate a dispersion array through a drift that starts at the given coordinates.
     inline egret::DispersionArray drift_dispersion_array(const egret::DispersionArray &disp_array, const double length,
-                                                         const egret::CoordinateArray &cood_array) {
+                                                         const egret::CoordinateArray &cood_array,
+                                                         const bool geometric = false) {
         if (length == 0.0) {
             return disp_array;
         }
         egret::Matrix6Xd vec_array = disp_array.vector_array();
         for (const auto i : std::views::iota(0, static_cast<int>(vec_array.cols()))) {
-            vec_array.col(i) = propagate_dispersion(drift_matrix(cood_array.vector_array().col(i), length),
+            vec_array.col(i) = propagate_dispersion(drift_matrix(cood_array.vector_array().col(i), length, geometric),
                                                     disp_array.vector_array().col(i));
         }
         return egret::DispersionArray(vec_array, disp_array.s_array());
@@ -133,12 +148,12 @@ namespace egret::util {
 
     /// @brief Propagate an envelope through a drift that starts at the given coordinate (effective length L/(1+delta)).
     inline egret::Envelope drift_envelope(const egret::Envelope &evlp, const double length,
-                                          const egret::Coordinate &cood) {
+                                          const egret::Coordinate &cood, const bool geometric = false) {
         if (length == 0.0) {
             return evlp;
         }
-        const Eigen::Matrix4d M4 = drift_matrix(cood.vector(), length).topLeftCorner<4, 4>();
-        const double leff = length;
+        const Eigen::Matrix4d M4 = drift_matrix(cood.vector(), length, geometric).topLeftCorner<4, 4>();
+        const double leff = M4(0, 1);
         Eigen::Matrix2d M2 = Eigen::Matrix2d::Identity();
         M2(0, 1) = leff;
         Eigen::Matrix2d M2m = Eigen::Matrix2d::Identity();
@@ -152,7 +167,8 @@ namespace egret::util {
 
     /// @brief Propagate an envelope array through a drift that starts at the given coordinates.
     inline egret::EnvelopeArray drift_envelope_array(const egret::EnvelopeArray &evlp_array, const double length,
-                                                     const egret::CoordinateArray &cood_array) {
+                                                     const egret::CoordinateArray &cood_array,
+                                                     const bool geometric = false) {
         if (length == 0.0) {
             return evlp_array;
         }
@@ -166,8 +182,9 @@ namespace egret::util {
         const auto av_array = evlp_array.av_array();
         const size_t n = cov_array.size();
         for (const size_t i : std::views::iota(0u, n)) {
-            const Eigen::Matrix4d M4 = drift_matrix(cood_array.vector_array().col(i), length).topLeftCorner<4, 4>();
-            const double leff = length;
+            const Eigen::Matrix4d M4 =
+                drift_matrix(cood_array.vector_array().col(i), length, geometric).topLeftCorner<4, 4>();
+            const double leff = M4(0, 1);
             Eigen::Matrix2d M2 = Eigen::Matrix2d::Identity();
             M2(0, 1) = leff;
             Eigen::Matrix2d M2m = Eigen::Matrix2d::Identity();

@@ -29,9 +29,12 @@ from .coordinatearray import CoordinateArray
 from .envelopearray import EnvelopeArray
 from .dispersionarray import DispersionArray
 from .rigor_util import RigorForce
+from .geometric_util import quadrupole_dispersion, quadrupole_matrix
 import numpy as np
 import numpy.typing as npt
 from typing import Callable, Tuple
+
+GEOMETRIC_IGNORE_THRESHOLD = 1.0e-15
 
 STATE_DIM = 6
 MIN_QUAD_STRENGTH = 1.e-20
@@ -441,3 +444,189 @@ class NonlinearMultipole(NonlinearMultipoleABC, Element):
             _, vec = step_method(vec, s_step, False)
             vec_list.append(vec)
         return np.array(vec_list).T
+
+    def _geometric_k(self, vec: npt.NDArray[np.floating], delta: float) -> Tuple[complex, complex]:
+        '''
+        Strengths of the geometric tracking method: get_k() scaled by 1 / (1 + delta) as in v0.3.3.
+
+        Args:
+            vec npt.NDArray[np.floating]: Geometric vector (x, x', y, y').
+            delta float: Relative momentum deviation.
+
+        Returns:
+            complex: Dipole strength [1/m].
+            complex: Quadrupole strength [1/m^2].
+        '''
+        vec6 = np.zeros(STATE_DIM)
+        vec6[0] = vec[0]
+        vec6[2] = vec[2]
+        k0, k1 = self.get_k(Coordinate(vec6))
+        return k0 / (1. + delta), k1 / (1. + delta)
+
+    @staticmethod
+    def _geometric_quadrupole_step(vec0: npt.NDArray[np.floating], length: float, k1: float, k0: complex, tilt: float,
+                                   tmat_flag: bool, disp_flag: bool) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating] | None, npt.NDArray[np.floating] | None]:
+        '''
+        Port of the v0.3.3 Quadrupole::transfer(vec, length, |k1|, k0x, k0y, tilt) for a vector with x = y = 0.
+        '''
+        if abs(k1) < GEOMETRIC_IGNORE_THRESHOLD:
+            vec = np.array([vec0[0] + (vec0[1] - 0.5 * k0.real * length) * length, vec0[1] - k0.real * length,
+                            vec0[2] + (vec0[3] - 0.5 * k0.imag * length) * length, vec0[3] - k0.imag * length])
+            tmat = quadrupole_matrix(length, 0., 0.) if tmat_flag else None
+            disp = np.array([0.5 * k0.real * length ** 2, k0.real * length,
+                             0.5 * k0.imag * length ** 2, k0.imag * length]) if disp_flag else None
+            return vec, tmat, disp
+        offset = np.exp(2.j * tilt) * np.conj(k0) / abs(k1)
+        mat = quadrupole_matrix(length, abs(k1), tilt)
+        start = np.array([offset.real, vec0[1], offset.imag, vec0[3]])
+        moved = mat @ start
+        vec = np.array([moved[0] - offset.real + vec0[0], moved[1], moved[2] - offset.imag + vec0[2], moved[3]])
+        disp = quadrupole_dispersion(start, length, abs(k1), 0., tilt) if disp_flag else None
+        return vec, (mat if tmat_flag else None), disp
+
+    @staticmethod
+    def _geometric_symplectic_matrix(ds: float, k1: complex) -> npt.NDArray[np.floating]:
+        '''
+        Linear transfer matrix of a symplectic step (rotated only for a complex k1).
+        '''
+        if abs(k1.imag) == 0.:
+            return quadrupole_matrix(ds, k1.real, 0.)
+        return quadrupole_matrix(ds, abs(k1), 0.5 * np.angle(k1))
+
+    def _geometric_symplectic_step(self, vec: npt.NDArray[np.floating], delta: float, ds: float, tmat_flag: bool,
+                                   disp_flag: bool, half_drift: bool) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating] | None, npt.NDArray[np.floating] | None]:
+        '''
+        Kick-drift (1st order) or drift-kick-drift (2nd order) step of the geometric tracking method.
+        '''
+        cur = np.array(vec, dtype=float)
+        ds_half = 0.5 * ds
+        if half_drift:
+            cur[0] += cur[1] * ds_half
+            cur[2] += cur[3] * ds_half
+        k0, k1 = self._geometric_k(cur, delta)
+        dxp = -k0.real * ds
+        dyp = -k0.imag * ds
+        cur[1] += dxp
+        cur[3] += dyp
+        lever = ds_half if half_drift else ds
+        cur[0] += cur[1] * lever
+        cur[2] += cur[3] * lever
+        tmat = self._geometric_symplectic_matrix(ds, k1) if tmat_flag else None
+        disp = np.array([-dxp * lever, -dxp, -dyp * lever, -dyp]) if disp_flag else None
+        return cur, tmat, disp
+
+    def _geometric_step(self, vec: npt.NDArray[np.floating], delta: float, ds: float, tmat_flag: bool,
+                        disp_flag: bool) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating] | None, npt.NDArray[np.floating] | None]:
+        '''
+        One integration step of the geometric tracking method with the current integration method (v0.3.3).
+
+        Args:
+            vec npt.NDArray[np.floating]: Geometric vector (x, x', y, y') at the entrance of the step.
+            delta float: Relative momentum deviation.
+            ds float: Step size [m].
+            tmat_flag bool: Compute the transfer matrix if True.
+            disp_flag bool: Compute the additive dispersion if True.
+
+        Returns:
+            Final vector, transfer matrix (or None) and additive dispersion (or None).
+        '''
+        method = self._integration_method
+        if method == 'symplectic1':
+            return self._geometric_symplectic_step(vec, delta, ds, tmat_flag, disp_flag, False)
+        if method == 'symplectic2':
+            return self._geometric_symplectic_step(vec, delta, ds, tmat_flag, disp_flag, True)
+        if method == 'symplectic4':
+            a1 = 1. / (2. - 2. ** (1. / 3.))
+            a0 = 1. - 2. * a1
+            need_tmat = tmat_flag or disp_flag
+            vec1, t1, d1 = self._geometric_symplectic_step(vec, delta, a1 * ds, tmat_flag, disp_flag, True)
+            vec2, t2, d2 = self._geometric_symplectic_step(vec1, delta, a0 * ds, need_tmat, disp_flag, True)
+            vec3, t3, d3 = self._geometric_symplectic_step(vec2, delta, a1 * ds, need_tmat, disp_flag, True)
+            tmat = t3 @ t2 @ t1 if tmat_flag else None
+            disp = t3 @ (t2 @ d1 + d2) + d3 if disp_flag else None
+            return vec3, tmat, disp
+        if method not in ('midpoint', 'rk4'):
+            raise ValueError(f'Unknown integration method: {method}')
+        origin = np.array(vec, dtype=float)
+        start = origin.copy()
+        start[0] = 0.
+        start[2] = 0.
+
+        def moved(strength: Tuple[complex, complex], length: float) -> npt.NDArray[np.floating]:
+            vec_out = self._geometric_quadrupole_step(start, length, abs(strength[1]), strength[0],
+                                                      0.5 * np.angle(strength[1]), False, False)[0]
+            vec_out[0] += origin[0]
+            vec_out[2] += origin[2]
+            return vec_out
+
+        k_a = self._geometric_k(origin, delta)
+        if method == 'midpoint':
+            k_b = self._geometric_k(moved(k_a, ds), delta)
+            k0 = 0.5 * (k_a[0] + k_b[0])
+            k1 = 0.5 * (k_a[1] + k_b[1])
+        else:
+            k_b = self._geometric_k(moved(k_a, 0.5 * ds), delta)
+            k_c = self._geometric_k(moved(k_b, 0.5 * ds), delta)
+            k_d = self._geometric_k(moved(k_c, ds), delta)
+            k0 = (k_a[0] + k_d[0]) / 6. + (k_b[0] + k_c[0]) / 3.
+            k1 = (k_a[1] + k_d[1]) / 6. + (k_b[1] + k_c[1]) / 3.
+        vec_out, tmat, disp = self._geometric_quadrupole_step(start, ds, abs(k1), k0, 0.5 * np.angle(k1), tmat_flag,
+                                                              disp_flag)
+        vec_out[0] += origin[0]
+        vec_out[2] += origin[2]
+        return vec_out, tmat, disp
+
+    def _geometric_map_vector(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map of the multipole magnet, integrated step by step.
+        '''
+        n_step, s_step = self.get_step(ds)
+        vec = np.array(geometric[:4], dtype=float)
+        for _ in range(n_step):
+            vec = self._geometric_step(vec, geometric[5], s_step, False, False)[0]
+        return vec
+
+    def _geometric_map_vector_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                    endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map array along the multipole magnet, shape (4, N).
+        '''
+        _, s_step = self.get_step(ds)
+        vec = np.array(geometric[:4], dtype=float)
+        vec_list = [vec]
+        for _ in range(self._n_loop(ds, endpoint)):
+            vec = self._geometric_step(vec, geometric[5], s_step, False, False)[0]
+            vec_list.append(vec)
+        return np.array(vec_list).T
+
+    def _geometric_local_transfer_matrix(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrix and additive dispersion (v0.3.3) of the multipole magnet.
+        '''
+        tmat_list, disp_list, _ = self._geometric_local_transfer_matrix_array(geometric, ds, True)
+        return tmat_list[-1], disp_list[-1]
+
+    def _geometric_local_transfer_matrix_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                               endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrices and additive dispersions along the multipole magnet.
+        '''
+        _, s_step = self.get_step(ds)
+        s_ary = self.s_array(ds, endpoint)
+        vec = np.array(geometric[:4], dtype=float)
+        tmat = np.eye(4)
+        disp = np.zeros(4)
+        tmat_list = [tmat.copy()]
+        disp_list = [disp.copy()]
+        for _ in range(self._n_loop(ds, endpoint)):
+            vec, tmat_step, disp_step = self._geometric_step(vec, geometric[5], s_step, True, True)
+            disp = tmat_step @ disp + disp_step
+            tmat = tmat_step @ tmat
+            tmat_list.append(tmat.copy())
+            disp_list.append(disp.copy())
+        return np.array(tmat_list), np.array(disp_list), s_ary

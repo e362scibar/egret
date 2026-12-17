@@ -58,7 +58,7 @@ class Element(Object):
     @abstractmethod
     def tracking_method(self) -> str:
         '''
-        Tracking method ('canonical2' or 'canonical_rigor') of the element.
+        Tracking method ('canonical2', 'canonical_rigor' or 'geometric') of the element.
         '''
         pass
 
@@ -68,7 +68,7 @@ class Element(Object):
         Set the tracking method of this element and, for a composite element, of all its descendants.
 
         Args:
-            method str: Tracking method ('canonical2' or 'canonical_rigor').
+            method str: Tracking method ('canonical2', 'canonical_rigor' or 'geometric').
         '''
         pass
 

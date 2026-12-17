@@ -37,6 +37,7 @@
 #include "egret/envelopearray.hpp"
 #include "egret/dispersion.hpp"
 #include "egret/dispersionarray.hpp"
+#include "egret/geometric_util.hpp"
 #include "egret/rigor_util.hpp"
 #include "egret/state.hpp"
 
@@ -52,8 +53,8 @@ public:
     //! Integration methods
     enum IntegrationMethod { MIDPOINT = 0, RK4 = 1, SYMPLECTIC1 = 2, SYMPLECTIC2 = 3, SYMPLECTIC4 = 4 };
 
-    //! Tracking methods: strict second-order Hamiltonian or exact (rigorous) Hamiltonian
-    enum class TrackingMethod { CANONICAL2 = 0, CANONICAL_RIGOR = 1 };
+    //! Tracking methods: strict second-order Hamiltonian, exact (rigorous) Hamiltonian, or the geometric maps of v0.3.3
+    enum class TrackingMethod { CANONICAL2 = 0, CANONICAL_RIGOR = 1, GEOMETRIC = 2 };
 
     //! Electron rest energy in eV
     static constexpr double ELECTRON_REST_ENERGY_EV = 510998.95;
@@ -133,10 +134,21 @@ protected:
 
     /**
      * @brief Convert an element-frame transfer matrix into the parent-frame one: D(-ds_) M D(ds_).
+     *
+     * The canonical drift Jacobian is constant; the geometric one depends on (px, py, delta), so the geometric
+     * conversion evaluates D(ds_) at the parent-frame entrance and D(-ds_) at the element-frame exit.
      * @param M Transfer matrix in the element frame
+     * @param vec_parent_in Canonical vector at the entrance in the parent frame (used by the geometric method only)
+     * @param vec_local_out Canonical vector at the exit in the element frame (used by the geometric method only)
      * @return Transfer matrix between the parent-frame coordinates
      */
-    egret::Matrix6d to_parent_frame(const egret::Matrix6d &M) const noexcept;
+    egret::Matrix6d to_parent_frame(const egret::Matrix6d &M, const egret::Vector6d &vec_parent_in,
+                                    const egret::Vector6d &vec_local_out) const noexcept;
+
+    /// @brief Whether the longitudinal offset ds is applied as the geometric drift x += L px / (1 + delta).
+    bool offset_drift_geometric() const noexcept {
+        return tracking_method_ == TrackingMethod::GEOMETRIC;
+    }
 
     /// @brief Canonical map of a leaf element for the canonical2 tracking method. Leaf classes override it.
     virtual egret::Vector6d canonical2_map_vector(const egret::Vector6d &vec0, double ds) const noexcept(false);
@@ -153,6 +165,49 @@ protected:
     virtual std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
     canonical2_local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, double ds, bool endpoint) const
         noexcept(false);
+
+    /// @brief Transfer matrix and additive dispersion of a leaf for the geometric tracking method (v0.3.3).
+    struct GeometricMatrix {
+        /// 4 x 4 transfer matrix of (x, x', y, y') at fixed delta
+        Eigen::Matrix4d tmat{Eigen::Matrix4d::Identity()};
+        /// Additive dispersion (derivative of the transverse map with respect to delta)
+        Eigen::Vector4d disp{Eigen::Vector4d::Zero()};
+    };
+
+    /// @brief Geometric map of a leaf element: (x, x', y, y') after the element. Leaf classes override it.
+    /// @param geometric Geometric state (x, x', y, y', z, delta) in the element frame
+    /// @param ds Maximum step size [m]
+    virtual Eigen::Vector4d geometric_map_vector(const egret::Vector6d &geometric, double ds) const noexcept(false);
+
+    /// @brief Geometric map array of a leaf element, 4 x N. Leaf classes override it.
+    virtual Eigen::Matrix<double, 4, Eigen::Dynamic> geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                                double ds, bool endpoint) const
+        noexcept(false);
+
+    /// @brief Geometric transfer matrix and additive dispersion of a leaf element. Leaf classes override it.
+    virtual GeometricMatrix geometric_local_transfer_matrix(const egret::Vector6d &geometric, double ds) const
+        noexcept(false);
+
+    /// @brief Geometric transfer matrices and additive dispersions along a leaf element. Leaf classes override it.
+    virtual std::tuple<std::vector<GeometricMatrix>, Eigen::ArrayXd>
+    geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds, bool endpoint) const
+        noexcept(false);
+
+    /// @brief Canonical map of a leaf for the geometric tracking method (converts to geometric variables and back).
+    egret::Vector6d geometric_canonical_map_vector(const egret::Vector6d &vec0, double ds) const noexcept(false);
+
+    /// @brief Canonical map array of a leaf for the geometric tracking method.
+    egret::Matrix6Xd geometric_canonical_map_vector_array(const egret::Vector6d &vec0, double ds, bool endpoint) const
+        noexcept(false);
+
+    /// @brief Element-frame canonical Jacobian of a leaf for the geometric tracking method.
+    egret::Matrix6d geometric_canonical_local_transfer_matrix(const std::optional<Coordinate> &cood_local,
+                                                              double ds) const noexcept(false);
+
+    /// @brief Element-frame canonical Jacobians along a leaf for the geometric tracking method.
+    std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
+    geometric_canonical_local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, double ds,
+                                                    bool endpoint) const noexcept(false);
 
     /// @brief Result of one integration step of the canonical_rigor tracking method.
     struct RigorStep {

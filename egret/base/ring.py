@@ -33,8 +33,8 @@ class Ring(Element):
     Base class of a ring accelerator.
     '''
 
-    C_q: Final = 3.8319e-13  # Quantum excitation factor [m]
-    m_e_eV: Final = 510998.9461  # Electron rest mass [eV/c^2]
+    C_q: Final = 3.83193864e-13  # Quantum excitation factor [m]
+    m_e_eV: Final = 510998.95  # Electron rest mass [eV/c^2]
 
     tol_cod = 1.0e-12  # Tolerance for closed orbit calculation [m]
     max_iter_cod = 50  # Maximum iteration for closed orbit calculation

@@ -208,19 +208,20 @@ def multipole_symplectic_residual(tmat: np.ndarray) -> float:
 
 ELEMENT_CLASS_NAMES = ("Drift", "Steering", "Dipole", "Quadrupole", "Sextupole", "Octupole", "Lattice", "Ring")
 CANONICAL2 = "canonical2"
+GEOMETRIC = "geometric"
 
 
-def canonical2_backend(module):
-    """Wrap an egret backend module so that the elements it builds start with the canonical2 tracking method.
+def tracking_backend(module, method: str):
+    """Wrap an egret backend module so that the elements it builds start with the given tracking method.
 
-    The default tracking method is canonical_rigor. The suites that check the closed-form strict second-order maps
-    import their backends through this wrapper; the classes are subclasses of the originals, so isinstance still works.
+    The default tracking method is canonical_rigor. The suites that check closed-form maps import their backends
+    through this wrapper; the classes are subclasses of the originals, so isinstance still works.
     """
 
     def make_class(cls):
         def init(self, *args, **kwargs):
             cls.__init__(self, *args, **kwargs)
-            self.tracking_method = CANONICAL2
+            self.tracking_method = method
 
         return type(cls.__name__, (cls,), {"__init__": init})
 
@@ -232,3 +233,8 @@ def canonical2_backend(module):
         setattr(namespace, name, make_class(getattr(module, name)))
     namespace.__name__ = module.__name__
     return namespace
+
+
+def canonical2_backend(module):
+    """Wrap an egret backend module so that the elements it builds start with the canonical2 tracking method."""
+    return tracking_backend(module, CANONICAL2)

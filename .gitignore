@@ -5,3 +5,4 @@ dist_wheel/
 build/
 cpp_build/
 .pytest_cache/
+egret/cppegret*.so

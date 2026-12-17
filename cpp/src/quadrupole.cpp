@@ -26,7 +26,10 @@
 
 #include "egret/quadrupole.hpp"
 
+#include <ranges>
 #include <stdexcept>
+
+#include "egret/geometric_magnet_util.hpp"
 
 /**
  * @brief Set the steering coil kick angles. A kick that is std::nullopt is left unchanged.
@@ -139,4 +142,111 @@ egret::util::RigorForce egret::Quadrupole::rigor_field(const double x, const dou
     force.gxy = grad(0, 1);
     force.gyy = grad(1, 1);
     return force;
+}
+
+std::array<double, 2> egret::Quadrupole::geometric_steering_offset() const noexcept(false) {
+    if (is_zero_gradient() || (kick_x_ == 0.0 && kick_y_ == 0.0) || length_ == 0.0) {
+        return {0.0, 0.0};
+    }
+    const Eigen::Matrix4d M = util::geometric_quadrupole_matrix(length_, k1_, tilt_);
+    Eigen::Matrix2d block;
+    block << M(1, 0), M(1, 2), M(3, 0), M(3, 2);
+    if (std::abs(block.determinant()) < IGNORE_K1_THRESHOLD) {
+        throw std::invalid_argument("Steering kick cannot be realized: the quadrupole transfer block is singular.");
+    }
+    const Eigen::Vector2d offset = -(block.inverse() * Eigen::Vector2d(kick_x_, kick_y_));
+    return {offset(0), offset(1)};
+}
+
+Eigen::Vector4d egret::Quadrupole::geometric_distributed_kick(const double s, const double delta) const noexcept {
+    if (length_ == 0.0) {
+        return Eigen::Vector4d::Zero();
+    }
+    const double scale = 1.0 / (1.0 + delta);
+    const double kx = kick_x_ * scale;
+    const double ky = kick_y_ * scale;
+    constexpr double HALF = 0.5;
+    return Eigen::Vector4d(HALF * kx * s * s / length_, kx * s / length_, HALF * ky * s * s / length_,
+                           ky * s / length_);
+}
+
+Eigen::Vector4d egret::Quadrupole::geometric_dispersion_at(const Eigen::Vector4d &vec, const double length,
+                                                           const double delta) const noexcept(false) {
+    Eigen::Vector4d disp = util::geometric_quadrupole_dispersion(vec, length, k1_, delta, tilt_);
+    if (is_zero_gradient()) {
+        disp -= geometric_distributed_kick(length, delta) / (1.0 + delta);
+    }
+    return disp;
+}
+
+Eigen::Vector4d egret::Quadrupole::relative_to_center(const egret::Vector6d &geometric,
+                                                      const std::array<double, 2> &steer) noexcept {
+    Eigen::Vector4d rel = geometric.head<4>();
+    rel(egret::IDX_X) -= steer[0];
+    rel(egret::IDX_Y) -= steer[1];
+    return rel;
+}
+
+Eigen::Vector4d egret::Quadrupole::geometric_map_vector(const egret::Vector6d &geometric, const double ds) const
+    noexcept(false) {
+    (void)ds;
+    const double delta = geometric(egret::IDX_DELTA);
+    const auto steer = geometric_steering_offset();
+    Eigen::Vector4d out =
+        util::geometric_quadrupole_matrix(length_, k1_ / (1.0 + delta), tilt_) * relative_to_center(geometric, steer);
+    if (is_zero_gradient()) {
+        out += geometric_distributed_kick(length_, delta);
+    }
+    out(egret::IDX_X) += steer[0];
+    out(egret::IDX_Y) += steer[1];
+    return out;
+}
+
+Eigen::Matrix<double, 4, Eigen::Dynamic> egret::Quadrupole::geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                                       const double ds,
+                                                                                       const bool endpoint) const
+    noexcept(false) {
+    const double delta = geometric(egret::IDX_DELTA);
+    const auto steer = geometric_steering_offset();
+    const Eigen::Vector4d rel = relative_to_center(geometric, steer);
+    const auto s_ary = Element::s_array(ds, endpoint);
+    Eigen::Matrix<double, 4, Eigen::Dynamic> out(4, s_ary.size());
+    for (const auto i : std::views::iota(Eigen::Index{0}, static_cast<Eigen::Index>(s_ary.size()))) {
+        Eigen::Vector4d vec = util::geometric_quadrupole_matrix(s_ary[i], k1_ / (1.0 + delta), tilt_) * rel;
+        if (is_zero_gradient()) {
+            vec += geometric_distributed_kick(s_ary[i], delta);
+        }
+        vec(egret::IDX_X) += steer[0];
+        vec(egret::IDX_Y) += steer[1];
+        out.col(i) = vec;
+    }
+    return out;
+}
+
+egret::Element::GeometricMatrix egret::Quadrupole::geometric_local_transfer_matrix(const egret::Vector6d &geometric,
+                                                                                   const double ds) const
+    noexcept(false) {
+    (void)ds;
+    const double delta = geometric(egret::IDX_DELTA);
+    GeometricMatrix gm;
+    gm.tmat = util::geometric_quadrupole_matrix(length_, k1_ / (1.0 + delta), tilt_);
+    gm.disp = geometric_dispersion_at(relative_to_center(geometric, geometric_steering_offset()), length_, delta);
+    return gm;
+}
+
+std::tuple<std::vector<egret::Element::GeometricMatrix>, Eigen::ArrayXd>
+egret::Quadrupole::geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, const double ds,
+                                                         const bool endpoint) const noexcept(false) {
+    const double delta = geometric(egret::IDX_DELTA);
+    const Eigen::Vector4d rel = relative_to_center(geometric, geometric_steering_offset());
+    const auto s_ary = Element::s_array(ds, endpoint);
+    std::vector<GeometricMatrix> gm_array;
+    gm_array.reserve(s_ary.size());
+    for (const double s : s_ary) {
+        GeometricMatrix gm;
+        gm.tmat = util::geometric_quadrupole_matrix(s, k1_ / (1.0 + delta), tilt_);
+        gm.disp = geometric_dispersion_at(rel, s, delta);
+        gm_array.push_back(gm);
+    }
+    return std::make_tuple(std::move(gm_array), s_ary);
 }

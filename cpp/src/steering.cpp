@@ -105,3 +105,72 @@ egret::util::RigorForce egret::Steering::rigor_field(const double x, const doubl
     force.fy = ky * inv_length;
     return force;
 }
+
+namespace {
+    /// @brief Matrix of (x, x', y, y') over a drift of the given length.
+    Eigen::Matrix4d steering_drift_matrix(const double length) {
+        Eigen::Matrix4d M = Eigen::Matrix4d::Identity();
+        M(egret::IDX_X, egret::IDX_PX) = length;
+        M(egret::IDX_Y, egret::IDX_PY) = length;
+        return M;
+    }
+} // namespace
+
+/// @brief Kick over the first s meters of the magnet at the relative momentum deviation of the state (kick / (1 + delta)).
+static Eigen::Vector4d geometric_kick_vector(const double kx, const double ky, const double s, const double u) {
+    return Eigen::Vector4d(0.5 * kx * s * u, kx * u, 0.5 * ky * s * u, ky * u);
+}
+
+Eigen::Vector4d egret::Steering::geometric_map_vector(const egret::Vector6d &geometric, const double ds) const
+    noexcept(false) {
+    (void)ds;
+    const double inv_scale = 1.0 / (1.0 + geometric(egret::IDX_DELTA));
+    const auto [kx, ky] = tilted_kick();
+    return steering_drift_matrix(length_) * geometric.head<4>() +
+           geometric_kick_vector(kx * inv_scale, ky * inv_scale, length_, kick_fraction(length_));
+}
+
+Eigen::Matrix<double, 4, Eigen::Dynamic> egret::Steering::geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                                     const double ds,
+                                                                                     const bool endpoint) const
+    noexcept(false) {
+    const double inv_scale = 1.0 / (1.0 + geometric(egret::IDX_DELTA));
+    const auto [kx, ky] = tilted_kick();
+    const auto s_ary = Element::s_array(ds, endpoint);
+    Eigen::Matrix<double, 4, Eigen::Dynamic> out(4, s_ary.size());
+    for (const auto i : std::views::iota(Eigen::Index{0}, static_cast<Eigen::Index>(s_ary.size()))) {
+        const double s = s_ary[i];
+        out.col(i) = steering_drift_matrix(s) * geometric.head<4>() +
+                     geometric_kick_vector(kx * inv_scale, ky * inv_scale, s, kick_fraction(s));
+    }
+    return out;
+}
+
+egret::Element::GeometricMatrix egret::Steering::geometric_local_transfer_matrix(const egret::Vector6d &geometric,
+                                                                                 const double ds) const
+    noexcept(false) {
+    (void)ds;
+    const double inv_scale = 1.0 / (1.0 + geometric(egret::IDX_DELTA));
+    const auto [kx, ky] = tilted_kick();
+    GeometricMatrix gm;
+    gm.tmat = steering_drift_matrix(length_);
+    gm.disp = -geometric_kick_vector(kx * inv_scale, ky * inv_scale, length_, kick_fraction(length_));
+    return gm;
+}
+
+std::tuple<std::vector<egret::Element::GeometricMatrix>, Eigen::ArrayXd>
+egret::Steering::geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, const double ds,
+                                                       const bool endpoint) const noexcept(false) {
+    const double inv_scale = 1.0 / (1.0 + geometric(egret::IDX_DELTA));
+    const auto [kx, ky] = tilted_kick();
+    const auto s_ary = Element::s_array(ds, endpoint);
+    std::vector<GeometricMatrix> gm_array;
+    gm_array.reserve(s_ary.size());
+    for (const double s : s_ary) {
+        GeometricMatrix gm;
+        gm.tmat = steering_drift_matrix(s);
+        gm.disp = -geometric_kick_vector(kx * inv_scale, ky * inv_scale, s, kick_fraction(s));
+        gm_array.push_back(gm);
+    }
+    return std::make_tuple(std::move(gm_array), s_ary);
+}

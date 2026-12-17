@@ -115,7 +115,7 @@ Setter/getter policy:
 - Do not add trivial tests that only set and read back a stored value.
 - Add setter/getter tests when accessors perform non-trivial computation, normalization, validation, or have side effects.
 
-## Coordinates and Hamiltonian (v0.4.0)
+## Coordinates and Hamiltonian (v0.4.0, `geometric` added in v0.4.1)
 
 - The state is the canonical 6D vector `[x, px, y, py, z, delta]` (`Coordinate`, `Dispersion`, 6xN arrays). Transfer matrices are 6x6;
   `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
@@ -132,6 +132,10 @@ Setter/getter policy:
   - `canonical2`: the strict second-order Hamiltonian `H = (px^2 + py^2)/2 + element terms` solved in closed form for linear elements;
     no chromaticity. A dipole has `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x` and `dz/ds = -h x`; other elements leave `z`
     unchanged except for the beta0 phase slip `z' = delta/gamma0^2` when a beam energy is set. Maps agree with v0.3.3 only at `delta = 0`.
+  - `geometric` (v0.4.1): the maps of v0.3.3. Each leaf works in `(x, x', y, y')` with `x' = px/(1 + delta)`, `z` and `delta` unchanged, strengths
+    `k/(1 + delta)`, dipole radius `rho (1 + delta)`, edge angles ignored. `Element` converts at the dispatch boundary; the 6x6 Jacobian is in canonical
+    variables and the canonical dispersion is `eta_px = (1 + delta) eta_x' + x'`. Leaves implement `geometric_*` hooks (Python `_geometric_*`).
+    Dispersion formulas of `Steering`/`Dipole` reproduce v0.3.3 (inexact `delta` derivative). The v0.3.3 reference data live in `tests/reference/`.
   - The two agree at linear order about the origin (the second-order expansion of the exact Hamiltonian is the `canonical2` one plus the
     phase slip).
 - `Dispersion` is `[eta_x, eta_px, eta_y, eta_py, eta_z, 0]`; the additive element dispersion is the `delta` column of the transfer matrix.

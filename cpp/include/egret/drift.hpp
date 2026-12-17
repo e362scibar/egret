@@ -115,6 +115,24 @@ public:
     egret::Matrix6Xd canonical2_map_vector_array(const egret::Vector6d &vec0, double ds = 0.1,
                                                  bool endpoint = false) const noexcept(false) override;
 
+    /// @brief Geometric map of the drift: x += L x', y += L y'.
+    Eigen::Vector4d geometric_map_vector(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric map array along the drift, 4 x N.
+    Eigen::Matrix<double, 4, Eigen::Dynamic> geometric_map_vector_array(const egret::Vector6d &geometric,
+                                                                        double ds = 0.1, bool endpoint = false) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrix of the drift (no additive dispersion).
+    GeometricMatrix geometric_local_transfer_matrix(const egret::Vector6d &geometric, double ds = 0.1) const
+        noexcept(false) override;
+
+    /// @brief Geometric transfer matrices along the drift.
+    std::tuple<std::vector<GeometricMatrix>, Eigen::ArrayXd>
+    geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds = 0.1,
+                                          bool endpoint = false) const noexcept(false) override;
+
     /**
      * @brief Clone the Drift object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Drift object

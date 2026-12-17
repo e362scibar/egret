@@ -30,6 +30,7 @@ from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
 from .linear_magnet_util import STATE_DIM, PlaneStrength, linear_magnet_map
+from .geometric_util import dipole_inhomogeneous_dispersion, dipole_matrix, dipole_matrix_derivative
 import numpy as np
 import numpy.typing as npt
 from typing import Final, Tuple
@@ -256,6 +257,61 @@ class Dipole(DipoleABC, Element):
         s = self.s_array(ds, endpoint)
         return self._map_vector(vec0, s)[1], s
 
+    def _geometric_bend(self) -> Tuple[float, float, float]:
+        '''
+        Parameters (length, angle, k1) of the geometric dipole formulas.
+        '''
+        return self._length, self._angle, self._k1
+
+    def _geometric_section_map(self, geometric: npt.NDArray[np.floating], length: float) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map over a section: M(delta) v + eta0(delta) delta.
+        '''
+        delta = geometric[5]
+        return (dipole_matrix(*self._geometric_bend(), length, delta) @ geometric[:4]
+                + dipole_inhomogeneous_dispersion(*self._geometric_bend(), length, delta) * delta)
+
+    def _geometric_section_dispersion(self, geometric: npt.NDArray[np.floating], length: float) \
+        -> npt.NDArray[np.floating]:
+        '''
+        Additive dispersion over a section: eta0(delta) + M'(delta) v.
+        '''
+        delta = geometric[5]
+        return (dipole_inhomogeneous_dispersion(*self._geometric_bend(), length, delta)
+                + dipole_matrix_derivative(*self._geometric_bend(), length, delta) @ geometric[:4])
+
+    def _geometric_map_vector(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map of the dipole: the v0.3.3 map M(delta) v + eta0(delta) delta.
+        '''
+        return self._geometric_section_map(geometric, self._length)
+
+    def _geometric_map_vector_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                    endpoint: bool = True) -> npt.NDArray[np.floating]:
+        '''
+        Geometric map array along the dipole, shape (4, N).
+        '''
+        return np.array([self._geometric_section_map(geometric, s) for s in self.s_array(ds, endpoint)]).T
+
+    def _geometric_local_transfer_matrix(self, geometric: npt.NDArray[np.floating], ds: float = 0.1) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrix and additive dispersion (v0.3.3) of the dipole.
+        '''
+        return (dipole_matrix(*self._geometric_bend(), self._length, geometric[5]),
+                self._geometric_section_dispersion(geometric, self._length))
+
+    def _geometric_local_transfer_matrix_array(self, geometric: npt.NDArray[np.floating], ds: float = 0.1,
+                                               endpoint: bool = False) \
+        -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Geometric transfer matrices and additive dispersions along the dipole.
+        '''
+        s_ary = self.s_array(ds, endpoint)
+        tmat = np.array([dipole_matrix(*self._geometric_bend(), s, geometric[5]) for s in s_ary])
+        disp = np.array([self._geometric_section_dispersion(geometric, s) for s in s_ary])
+        return tmat, disp, s_ary
+
     def _canonical2_map_vector(self, vec0: npt.NDArray[np.floating], ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Canonical map of the dipole.
@@ -298,8 +354,15 @@ class Dipole(DipoleABC, Element):
         '''
         kappa = 1./self.rho
         k = self._k1
-        _, evlp, disp = self.transfer_array(cood0, evlp0, disp0, ds, endpoint=True)
-        dispuv = np.matvec(evlp.T_matrix(), disp.vector[:4].T).T
+        cood, evlp, disp = self.transfer_array(cood0, evlp0, disp0, ds, endpoint=True)
+        disp_vec = np.array(disp.vector[:4], dtype=float)
+        if self._tracking_method == 'geometric':
+            # The geometric dispersion is the derivative of (x, x', y, y') with x' = px / (1 + delta): remove the
+            # slope of the orbit from the canonical eta_px = (1 + delta) eta_x' + x'.
+            delta = cood.vector[5]
+            for idx in (1, 3):
+                disp_vec[idx] = (disp_vec[idx] - cood.vector[idx] / (1. + delta)) / (1. + delta)
+        dispuv = np.matvec(evlp.T_matrix(), disp_vec.T).T
         I2 = self._length * kappa**2
         I4 = scipy.integrate.simpson(disp.x * kappa * (kappa**2 + 2. * k), x=disp.s)
         I4u = scipy.integrate.simpson(evlp.tau * dispuv[0] * kappa * (kappa**2 + 2. * k), x=disp.s)
