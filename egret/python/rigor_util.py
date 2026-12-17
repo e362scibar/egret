@@ -162,19 +162,27 @@ def _atan2(y, x):
 
 
 def _bend_body(x0, px, py, delta, h: float, length: float, beta0_sq: float):
-    """Closed-form bend body for h > 0; works on floats and on _Dual values. Returns (x1, px1, turning angle)."""
-    a_sq = 1.0 + TWO * delta + beta0_sq * (delta * delta) - py * py
-    p_long = _sqrt(a_sq - px * px)
-    u0 = 1.0 + h * x0
+    """Closed-form bend body for h > 0; works on floats and on _Dual values. Returns (x1, px1, dphi).
+
+    dphi is the deviation of the turning angle from h L.
+    """
+    # Every quantity is written as a small deviation from its on-axis value, so no digits are lost to cancellation
+    # (the naive (u1 - 1) / h loses about eps / h at small amplitude).
+    q_tr = TWO * delta + beta0_sq * (delta * delta) - py * py
+    q = q_tr - px * px
+    p_long = _sqrt(1.0 + q)
     theta = h * length
     cos_t, sin_t = math.cos(theta), math.sin(theta)
-    shift = u0 - p_long
+    half_sin = math.sin(0.5 * theta)
+    shift = h * x0 - q / (1.0 + p_long)
     t_val = shift * cos_t + px * sin_t
-    u1 = t_val + _sqrt(t_val * t_val - u0 * u0 + TWO * u0 * p_long)
+    t_minus_shift = px * sin_t - shift * (TWO * half_sin * half_sin)
+    w = q + t_minus_shift * (t_val + shift)
+    root = _sqrt(1.0 + w)
     px1 = px * cos_t - shift * sin_t
-    p1 = _sqrt(a_sq - px1 * px1)
+    p1 = _sqrt(1.0 + q_tr - px1 * px1)
     dphi = _atan2(p1 * px - px1 * p_long, px1 * px + p1 * p_long)
-    return (u1 - 1.0) / h, px1, theta + dphi
+    return (t_val + w / (1.0 + root)) / h, px1, dphi
 
 
 def rigor_bend_map(vec: npt.NDArray[np.floating], curvature: float, length: float, beta0_sq: float) \
@@ -188,12 +196,12 @@ def rigor_bend_map(vec: npt.NDArray[np.floating], curvature: float, length: floa
     sign = 1.0 if curvature > 0.0 else -1.0
     h = sign * curvature
     py, delta = vec[IDX_PY], vec[IDX_DELTA]
-    x1, px1, turn = _bend_body(sign * vec[IDX_X], sign * vec[IDX_PX], py, delta, h, length, beta0_sq)
+    x1, px1, dphi = _bend_body(sign * vec[IDX_X], sign * vec[IDX_PX], py, delta, h, length, beta0_sq)
     out = np.array(vec, dtype=float)
     out[IDX_X] = sign * x1
     out[IDX_PX] = sign * px1
-    out[IDX_Y] += py * turn / h
-    out[IDX_Z] += length - (1.0 + beta0_sq * delta) * turn / h
+    out[IDX_Y] += py * (length + dphi / h)
+    out[IDX_Z] += -beta0_sq * delta * length - (1.0 + beta0_sq * delta) * dphi / h
     return out
 
 
@@ -209,10 +217,10 @@ def rigor_bend_jacobian(vec: npt.NDArray[np.floating], curvature: float, length:
         return _Dual(value, d)
 
     py, delta = seed(vec[IDX_PY], BEND_PY), seed(vec[IDX_DELTA], BEND_DELTA)
-    x1, px1, turn = _bend_body(seed(sign * vec[IDX_X], BEND_X), seed(sign * vec[IDX_PX], BEND_PX), py, delta, h,
+    x1, px1, dphi = _bend_body(seed(sign * vec[IDX_X], BEND_X), seed(sign * vec[IDX_PX], BEND_PX), py, delta, h,
                                length, beta0_sq)
-    y_inc = py * turn / h
-    z_inc = length - (1.0 + beta0_sq * delta) * turn / h
+    y_inc = py * (length + dphi / h)
+    z_inc = -beta0_sq * delta * length - (1.0 + beta0_sq * delta) * dphi / h
     jac = np.eye(STATE_DIM)
     for k, col in enumerate((IDX_X, IDX_PX, IDX_PY, IDX_DELTA)):
         jac[IDX_X, col] = x1.d[k]

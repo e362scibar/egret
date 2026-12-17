@@ -241,3 +241,22 @@ def test_natural_chromaticity_appears_only_in_canonical_rigor(backend):
         ]
     assert abs(traces["canonical2"][1] - traces["canonical2"][0]) < EXACT_ATOL
     assert abs(traces["canonical_rigor"][1] - traces["canonical_rigor"][0]) > CHROMATIC_MIN
+
+
+TINY_AMPLITUDE = 1.0e-6
+TINY_ATOL = 1.0e-17
+TINY_DIRECTION = np.array([1.0, 0.4, -0.7, 0.3, 0.0, 0.0])
+
+
+@pytest.mark.parametrize("angle", ANGLES)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_pure_bend_keeps_precision_at_tiny_amplitude(backend, angle):
+    """The odd part of the map at a tiny amplitude equals the linear map; no digits are lost to 1/h cancellation."""
+    elem = configure(make(backend, angle), "symplectic4")
+    step = 2.0 * LENGTH
+    origin = backend.Coordinate(np.zeros(6))
+    linear = np.asarray(elem.transfer_matrix(origin, ds=step))
+    plus = elem.transfer(backend.Coordinate(TINY_AMPLITUDE * TINY_DIRECTION), ds=step)[0].vector
+    minus = elem.transfer(backend.Coordinate(-TINY_AMPLITUDE * TINY_DIRECTION), ds=step)[0].vector
+    odd = 0.5 * (np.asarray(plus) - np.asarray(minus))
+    assert_close(odd, TINY_AMPLITUDE * (linear @ TINY_DIRECTION), atol=TINY_ATOL)

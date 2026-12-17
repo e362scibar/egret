@@ -98,30 +98,35 @@ namespace egret::util {
             return std::atan2(y, x);
         }
 
-        /// @brief Outputs of the closed-form bend body: exit position, exit momentum, turning angle.
+        /// @brief Outputs of the closed-form bend body: exit position, exit momentum, and the
+        ///        deviation of the turning angle from h L.
         template <class T> struct BendOut {
             T x1;
             T px1;
-            T turn;
+            T dphi;
         };
 
         /// @brief Closed-form bend body for h > 0 (see rigor_bend_map).
         template <class T>
         BendOut<T> bend_body(const T &x0, const T &px, const T &py, const T &delta, const double h, const double length,
                              const double beta0_sq) {
-            const T a_sq = 1.0 + TWO * delta + beta0_sq * (delta * delta) - py * py;
-            const T p_long = sqrt(a_sq - px * px);
-            const T u0 = 1.0 + h * x0;
+            // Every quantity is written as a small deviation from its on-axis value, so no digits are lost to
+            // cancellation (the naive (u1 - 1) / h loses about eps / h at small amplitude).
+            const T q_tr = TWO * delta + beta0_sq * (delta * delta) - py * py;
+            const T q = q_tr - px * px;
+            const T p_long = sqrt(1.0 + q);
             const double theta = h * length;
             const double cos_t = std::cos(theta);
             const double sin_t = std::sin(theta);
-            const T shift = u0 - p_long;
+            const T shift = h * x0 - q / (1.0 + p_long);
             const T t_val = shift * cos_t + px * sin_t;
-            const T u1 = t_val + sqrt(t_val * t_val - u0 * u0 + TWO * u0 * p_long);
+            const T t_minus_shift = px * sin_t - shift * (TWO * std::sin(0.5 * theta) * std::sin(0.5 * theta));
+            const T w = q + t_minus_shift * (t_val + shift);
+            const T root = sqrt(1.0 + w);
             const T px1 = px * cos_t - shift * sin_t;
-            const T p1 = sqrt(a_sq - px1 * px1);
+            const T p1 = sqrt(1.0 + q_tr - px1 * px1);
             const T dphi = atan2(p1 * px - px1 * p_long, px1 * px + p1 * p_long);
-            return {(u1 - 1.0) / h, px1, theta + dphi};
+            return {(t_val + w / (1.0 + root)) / h, px1, dphi};
         }
 
         Dual seed(const double value, const int index) {
@@ -185,8 +190,8 @@ namespace egret::util {
         egret::Vector6d res = vec;
         res(IDX_X) = sign * out.x1;
         res(IDX_PX) = sign * out.px1;
-        res(IDX_Y) += py * out.turn / h;
-        res(IDX_Z) += length - (1.0 + beta0_sq * delta) * out.turn / h;
+        res(IDX_Y) += py * (length + out.dphi / h);
+        res(IDX_Z) += -beta0_sq * delta * length - (1.0 + beta0_sq * delta) * out.dphi / h;
         return res;
     }
 
@@ -198,8 +203,8 @@ namespace egret::util {
         const Dual delta = seed(vec(IDX_DELTA), BEND_DELTA);
         const auto out = bend_body<Dual>(seed(sign * vec(IDX_X), BEND_X), seed(sign * vec(IDX_PX), BEND_PX), py, delta,
                                          h, length, beta0_sq);
-        const Dual y_inc = py * out.turn / h;
-        const Dual z_inc = length - (1.0 + beta0_sq * delta) * out.turn / h;
+        const Dual y_inc = py * (length + out.dphi / h);
+        const Dual z_inc = -beta0_sq * delta * length - (1.0 + beta0_sq * delta) * out.dphi / h;
         constexpr std::array<int, BEND_VARS> STATE_INDEX{IDX_X, IDX_PX, IDX_PY, IDX_DELTA};
         // Jacobian in the mirrored variables; the mirror is undone by the signs of the (x, px) rows and columns
         egret::Matrix6d jac = egret::Matrix6d::Identity();
