@@ -28,7 +28,8 @@ from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
-from .rigor_util import RigorForce
+from .drift_util import STATE_DIM
+from .rigor_util import RigorForce, rigor_steering_jacobian, rigor_steering_map
 import numpy as np
 import numpy.typing as npt
 from typing import Tuple
@@ -136,6 +137,22 @@ class Steering(SteeringABC, Element):
         kick_x, kick_y = self._tilted_kick()
         inv_length = 1. / self._length if self._length > 0. else 1.
         return RigorForce(fx=kick_x * inv_length, fy=kick_y * inv_length)
+
+    def _rigor_exact_body(self) -> bool:
+        '''
+        A thick steering magnet (constant force) has a closed-form map.
+        '''
+        return True
+
+    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], beta0_sq: float, want_jacobian: bool) \
+            -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Closed-form map over the whole magnet (see rigor_steering_map).
+        '''
+        kick_x, kick_y = self._tilted_kick()
+        fx, fy = kick_x / self._length, kick_y / self._length
+        jac = rigor_steering_jacobian(vec, fx, fy, self._length, beta0_sq) if want_jacobian else np.eye(STATE_DIM)
+        return rigor_steering_map(vec, fx, fy, self._length, beta0_sq), jac
 
     def _rigor_acts_on_zero_length(self) -> bool:
         '''

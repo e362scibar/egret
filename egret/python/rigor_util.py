@@ -43,6 +43,9 @@ RK4_INNER_WEIGHT: Final[float] = 2.0 / 6.0
 YOSHIDA_EXPONENT: Final[float] = 1.0 / 3.0
 BEND_VARS: Final[int] = 4
 BEND_X, BEND_PX, BEND_PY, BEND_DELTA = range(BEND_VARS)
+# Below this total kick |F| L [rad] the steering map uses the symplectic drift-kick-drift composition (error of order
+# (|F| L)^2), because the closed form divides by |F|
+STEERING_SMALL_KICK: Final[float] = 1.0e-8
 
 
 @dataclass(frozen=True)
@@ -234,6 +237,84 @@ def rigor_bend_jacobian(vec: npt.NDArray[np.floating], curvature: float, length:
         mirror = np.ones(STATE_DIM)
         mirror[[IDX_X, IDX_PX]] = -1.0
         jac = mirror[:, np.newaxis] * jac * mirror[np.newaxis, :]
+    return jac
+
+
+def _steering_body(px, py, delta, fx: float, fy: float, force: float, length: float, beta0_sq: float):
+    """
+    Closed-form steering body for a constant force (fx, fy) per length with |F| = force > 0; works on floats and on
+    _Dual values. Returns (x_inc, y_inc, z_inc, px1, py1).
+
+    The momentum p(s) = p0 + F s is linear in s and q(s) = P^2 = A - |p|^2 is a concave quadratic. With u the momentum
+    component along F, q = Q - u^2, so the integrals of 1/P and s/P reduce to an arc angle and a square-root difference.
+    """
+    a_val = 1.0 + TWO * delta + beta0_sq * (delta * delta)
+    px1 = px + fx * length
+    py1 = py + fy * length
+    p0 = _sqrt(a_val - px * px - py * py)
+    p1 = _sqrt(a_val - px1 * px1 - py1 * py1)
+    u0 = (px * fx + py * fy) / force
+    kick = force * length
+    # P0 - P1 = |F| L (2 u0 + |F| L) / (P0 + P1) is evaluated without cancellation
+    k_ratio = (TWO * u0 + kick) / (p0 + p1)
+    numer = length * (p0 + u0 * k_ratio)
+    denom = p0 * p1 + u0 * (u0 + kick)
+    i_one = _atan2(force * numer, denom) / force  # integral of 1/P
+    i_s = (length * k_ratio - u0 * i_one) / force  # integral of s/P
+    return px * i_one + fx * i_s, py * i_one + fy * i_s, length - (1.0 + beta0_sq * delta) * i_one, px1, py1
+
+
+def rigor_steering_map(vec: npt.NDArray[np.floating], fx: float, fy: float, length: float, beta0_sq: float) \
+        -> npt.NDArray[np.floating]:
+    """
+    Exact map of a straight element with a constant transverse force (a thick steering magnet).
+
+    Below a total kick |F| L of 1e-8 the symplectic drift-kick-drift composition is used.
+    """
+    force = math.hypot(fx, fy)
+    if force * length < STEERING_SMALL_KICK:
+        half = HALF * length
+        mid = rigor_drift_map(vec, half, beta0_sq)
+        return rigor_drift_map(rigor_kick_map(mid, RigorForce(fx=fx, fy=fy), length), half, beta0_sq)
+    x_inc, y_inc, z_inc, px1, py1 = _steering_body(
+        vec[IDX_PX], vec[IDX_PY], vec[IDX_DELTA], fx, fy, force, length, beta0_sq)
+    out = np.array(vec, dtype=float)
+    out[IDX_X] += x_inc
+    out[IDX_Y] += y_inc
+    out[IDX_Z] += z_inc
+    out[IDX_PX] = px1
+    out[IDX_PY] = py1
+    return out
+
+
+def rigor_steering_jacobian(vec: npt.NDArray[np.floating], fx: float, fy: float, length: float, beta0_sq: float) \
+        -> npt.NDArray[np.floating]:
+    """Jacobian of rigor_steering_map (exact derivative, by forward-mode differentiation of the closed form)."""
+    force = math.hypot(fx, fy)
+    if force * length < STEERING_SMALL_KICK:
+        # The constant force has no gradient, so the kick Jacobian is the identity
+        half = HALF * length
+        mid = rigor_drift_map(vec, half, beta0_sq)
+        kicked = rigor_kick_map(mid, RigorForce(fx=fx, fy=fy), length)
+        return rigor_drift_jacobian(kicked, half, beta0_sq) @ rigor_drift_jacobian(vec, half, beta0_sq)
+
+    def seed(value: float, index: int) -> _Dual:
+        d = np.zeros(BEND_VARS)
+        d[index] = 1.0
+        return _Dual(value, d)
+
+    x_inc, y_inc, z_inc, px1, py1 = _steering_body(
+        seed(vec[IDX_PX], BEND_PX), seed(vec[IDX_PY], BEND_PY), seed(vec[IDX_DELTA], BEND_DELTA), fx, fy, force,
+        length, beta0_sq)
+    jac = np.eye(STATE_DIM)
+    for k, col in enumerate((IDX_X, IDX_PX, IDX_PY, IDX_DELTA)):
+        if k == BEND_X:
+            continue
+        jac[IDX_X, col] = x_inc.d[k]
+        jac[IDX_PX, col] = px1.d[k]
+        jac[IDX_Y, col] = y_inc.d[k]
+        jac[IDX_PY, col] = py1.d[k]
+        jac[IDX_Z, col] = z_inc.d[k]
     return jac
 
 

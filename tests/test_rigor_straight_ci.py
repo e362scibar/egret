@@ -258,3 +258,104 @@ def test_drift_array_still_follows_step(backend):
     vecs = np.asarray(elem.map_vector_array(VECTOR, STEP, True))
     assert vecs.shape[1] == round(1.0 / STEP) + 1
     assert_close(vecs[:, -1], elem.map_vector(VECTOR, STEP), EXACT_ATOL)
+
+
+STEERING_LENGTH = 0.4
+STEERING_KICK = (1.0e-3, -2.0e-3)
+STEERING_TILT = 0.2
+STEERING_ATOL = 1.0e-12
+# Kicks below / above the switch to the closed form (|F| L = 1e-8)
+SMALL_KICKS = [0.0, 1.0e-12, 5.0e-9, 2.0e-8, 1.0e-6]
+# Strong kicks (beyond the paraxial regime) still agree with the reference
+LARGE_KICKS = [0.05, 0.2]
+
+
+def tilted_force(kick, tilt, length):
+    """Force per length of a steering magnet in the element frame."""
+    cos_t, sin_t = np.cos(tilt), np.sin(tilt)
+    return np.array([cos_t * kick[0] - sin_t * kick[1], sin_t * kick[0] + cos_t * kick[1]]) / length
+
+
+def reference_steering(vec, force, length, beta0_sq, n_step=REFERENCE_STEPS):
+    """Fine classical RK4 integration of the constant-force equations of motion."""
+    step = length / n_step
+    vec = np.array(vec, dtype=float)
+    for _ in range(n_step):
+        k1 = reference_rhs(vec, force, beta0_sq)
+        k2 = reference_rhs(vec + 0.5 * step * k1, force, beta0_sq)
+        k3 = reference_rhs(vec + 0.5 * step * k2, force, beta0_sq)
+        k4 = reference_rhs(vec + step * k3, force, beta0_sq)
+        vec = vec + step * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+    return vec
+
+
+def make_steering(backend, kick=STEERING_KICK, length=STEERING_LENGTH):
+    return backend.Steering("T", length, kick[0], kick[1], tilt=STEERING_TILT)
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_thick_steering_matches_fine_rk4_reference(backend, method):
+    out = configure(make_steering(backend), method).map_vector(VECTOR, STEP)
+    ref = reference_steering(VECTOR, tilted_force(STEERING_KICK, STEERING_TILT, STEERING_LENGTH), STEERING_LENGTH, BETA0_SQ)
+    assert_close(out, ref, STEERING_ATOL)
+
+
+@pytest.mark.parametrize("step", [0.01, STEP, 0.7])
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_thick_steering_one_shot_is_independent_of_step_and_method(backend, method, step):
+    elem = configure(make_steering(backend), method)
+    ref = configure(make_steering(backend), "symplectic4")
+    assert_close(elem.map_vector(VECTOR, step), ref.map_vector(VECTOR, STEERING_LENGTH), STEERING_ATOL)
+    cood = backend.Coordinate(VECTOR)
+    assert_close(
+        np.asarray(elem.transfer_matrix(cood, step)), np.asarray(ref.transfer_matrix(cood, STEERING_LENGTH)), STEERING_ATOL
+    )
+
+
+@pytest.mark.parametrize("kick", SMALL_KICKS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_thick_steering_jacobian_is_exact_derivative_and_symplectic(backend, kick):
+    elem = configure(make_steering(backend, (kick, -2.0 * kick)))
+    cood = backend.Coordinate(VECTOR)
+    mat = np.asarray(elem.transfer_matrix(cood, STEP))
+    assert_close(mat, numerical_jacobian(lambda v: elem.map_vector(v, STEP), VECTOR), JACOBIAN_ATOL)
+    form = symplectic_form()
+    assert_close(mat.T @ form @ mat, form, SYMPLECTIC_ATOL)
+
+
+@pytest.mark.parametrize("kick", SMALL_KICKS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_thick_steering_small_kick_matches_reference(backend, kick):
+    """Across the switch between the closed form and the drift-kick-drift fallback the map stays accurate."""
+    elem = configure(make_steering(backend, (kick, -2.0 * kick)))
+    force = tilted_force((kick, -2.0 * kick), STEERING_TILT, STEERING_LENGTH)
+    ref = reference_steering(VECTOR, force, STEERING_LENGTH, BETA0_SQ)
+    assert_close(elem.map_vector(VECTOR, STEP), ref, STEERING_ATOL)
+
+
+def test_thick_steering_cpp_python_parity():
+    outs = []
+    for backend in BACKENDS:
+        elem = configure(make_steering(backend))
+        outs.append((elem.map_vector(VECTOR, STEP), np.asarray(elem.transfer_matrix(backend.Coordinate(VECTOR), STEP))))
+    assert_close(outs[0][0], outs[1][0], STEERING_ATOL)
+    assert_close(outs[0][1], outs[1][1], STEERING_ATOL)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_thick_steering_array_endpoint_matches_one_shot(backend):
+    elem = configure(make_steering(backend))
+    vecs = np.asarray(elem.map_vector_array(VECTOR, STEP, True))
+    assert vecs.shape[1] > 2
+    assert_close(vecs[:, -1], elem.map_vector(VECTOR, STEP), STEERING_ATOL)
+
+
+@pytest.mark.parametrize("kick", LARGE_KICKS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_thick_steering_large_kick_matches_reference(backend, kick):
+    elem = configure(make_steering(backend, (kick, -0.5 * kick)))
+    force = tilted_force((kick, -0.5 * kick), STEERING_TILT, STEERING_LENGTH)
+    ref = reference_steering(VECTOR, force, STEERING_LENGTH, BETA0_SQ)
+    assert_close(elem.map_vector(VECTOR, STEP), ref, STEERING_ATOL)

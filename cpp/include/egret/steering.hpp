@@ -183,6 +183,15 @@ public:
     /// @brief Constant kick force (kick / length; the whole kick for a zero-length magnet) in the element frame.
     egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;
 
+    /// @brief A thick steering magnet (constant force) has a closed-form map.
+    bool rigor_exact_body() const noexcept override {
+        return true;
+    }
+
+    /// @brief Closed-form map over the whole magnet (see util::rigor_steering_map).
+    RigorStep rigor_exact_map(const egret::Vector6d &vec, double beta0_sq, bool want_jacobian) const
+        noexcept(false) override;
+
     /// @brief A zero-length steering magnet applies its kick as a thin kick.
     bool rigor_acts_on_zero_length() const noexcept override {
         return true;

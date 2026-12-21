@@ -442,9 +442,17 @@ class Element(ElementABC, Object):
         '''
         return ZERO_FORCE
 
+    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], beta0_sq: float, want_jacobian: bool) \
+            -> tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Closed-form map of the whole element (used when _rigor_exact_body is True) and its Jacobian. The base class is
+        the force-free body over the element length.
+        '''
+        return rigor_body(vec, self._rigor_curvature(), self._length, beta0_sq, want_jacobian)
+
     def _rigor_exact_body(self) -> bool:
         '''
-        Whether the element-level canonical_rigor map is the exact force-free body (no transverse force). If so,
+        Whether the element-level canonical_rigor map has a closed form (force-free body, or constant force). If so,
         map_vector and transfer_matrix evaluate it in one call and ignore ds and the integration method; trajectories
         inside the element (the array APIs) still follow ds.
         '''
@@ -496,7 +504,7 @@ class Element(ElementABC, Object):
             return rigor_thin_kick(vec, self._rigor_field, False)[0]
         beta0_sq = self._rigor_beta0_sq()
         if self._rigor_exact_body():
-            return rigor_body(vec, self._rigor_curvature(), self._length, beta0_sq, False)[0]
+            return self._rigor_exact_map(vec, beta0_sq, False)[0]
         n_step = step_count(self._length, ds)
         step = self._length / n_step
         for _ in range(n_step):
@@ -533,7 +541,7 @@ class Element(ElementABC, Object):
             return rigor_thin_kick(vec, self._rigor_field, True)[1]
         beta0_sq = self._rigor_beta0_sq()
         if self._rigor_exact_body():
-            return rigor_body(vec, self._rigor_curvature(), self._length, beta0_sq, True)[1]
+            return self._rigor_exact_map(vec, beta0_sq, True)[1]
         n_step = step_count(self._length, ds)
         step = self._length / n_step
         tmat = np.eye(STATE_DIM)

@@ -106,6 +106,18 @@ egret::util::RigorForce egret::Steering::rigor_field(const double x, const doubl
     return force;
 }
 
+egret::Element::RigorStep egret::Steering::rigor_exact_map(const egret::Vector6d &vec, const double beta0_sq,
+                                                           const bool want_jacobian) const noexcept(false) {
+    const auto [kx, ky] = tilted_kick();
+    const double inv_length = 1.0 / length_;
+    RigorStep out;
+    out.vec = util::rigor_steering_map(vec, kx * inv_length, ky * inv_length, length_, beta0_sq);
+    if (want_jacobian) {
+        out.tmat = util::rigor_steering_jacobian(vec, kx * inv_length, ky * inv_length, length_, beta0_sq);
+    }
+    return out;
+}
+
 namespace {
     /// @brief Matrix of (x, x', y, y') over a drift of the given length.
     Eigen::Matrix4d steering_drift_matrix(const double length) {

@@ -40,6 +40,9 @@ namespace egret::util {
         constexpr int BEND_PX = 1;
         constexpr int BEND_PY = 2;
         constexpr int BEND_DELTA = 3;
+        //! Below this total kick |F| L [rad] the steering map uses the symplectic drift-kick-drift composition
+        //! (error of order (|F| L)^2), because the closed form divides by |F|
+        constexpr double STEERING_SMALL_KICK = 1.0e-8;
 
         /// @brief Value with its derivatives with respect to the bend-body variables (forward-mode differentiation).
         struct Dual {
@@ -127,6 +130,39 @@ namespace egret::util {
             const T p1 = sqrt(1.0 + q_tr - px1 * px1);
             const T dphi = atan2(p1 * px - px1 * p_long, px1 * px + p1 * p_long);
             return {(t_val + w / (1.0 + root)) / h, px1, dphi};
+        }
+
+        /// @brief Outputs of the closed-form steering body: increments of x, y, z and the exit momenta.
+        template <class T> struct SteeringOut {
+            T x_inc;
+            T y_inc;
+            T z_inc;
+            T px1;
+            T py1;
+        };
+
+        /// @brief Closed-form steering body for a constant force (fx, fy) per length with |F| = force > 0.
+        ///
+        /// The momentum p(s) = p0 + F s is linear in s and q(s) = P^2 = A - |p|^2 is a concave quadratic. With u the
+        /// momentum component along F, q = Q - u^2, so the integrals of 1/P and s/P reduce to an arc angle and a
+        /// square-root difference.
+        template <class T>
+        SteeringOut<T> steering_body(const T &px, const T &py, const T &delta, const double fx, const double fy,
+                                     const double force, const double length, const double beta0_sq) {
+            const T a_val = 1.0 + TWO * delta + beta0_sq * (delta * delta);
+            const T px1 = px + fx * length;
+            const T py1 = py + fy * length;
+            const T p0 = sqrt(a_val - px * px - py * py);
+            const T p1 = sqrt(a_val - px1 * px1 - py1 * py1);
+            const T u0 = (px * fx + py * fy) / force;
+            const double kick = force * length;
+            // P0 - P1 = |F| L (2 u0 + |F| L) / (P0 + P1) is evaluated without cancellation
+            const T k_ratio = (TWO * u0 + kick) / (p0 + p1);
+            const T numer = length * (p0 + u0 * k_ratio);
+            const T denom = p0 * p1 + u0 * (u0 + kick);
+            const T i_one = atan2(force * numer, denom) / force;   // integral of 1/P
+            const T i_s = (length * k_ratio - u0 * i_one) / force; // integral of s/P
+            return {px * i_one + fx * i_s, py * i_one + fy * i_s, length - (1.0 + beta0_sq * delta) * i_one, px1, py1};
         }
 
         Dual seed(const double value, const int index) {
@@ -225,6 +261,51 @@ namespace egret::util {
             for (const int col : {IDX_X, IDX_PX}) {
                 jac.col(col) *= -1.0;
             }
+        }
+        return jac;
+    }
+
+    egret::Vector6d rigor_steering_map(const egret::Vector6d &vec, const double fx, const double fy,
+                                       const double length, const double beta0_sq) noexcept {
+        if (std::hypot(fx, fy) * length < STEERING_SMALL_KICK) {
+            RigorForce force;
+            force.fx = fx;
+            force.fy = fy;
+            const double half = 0.5 * length;
+            return rigor_drift_map(rigor_kick_map(rigor_drift_map(vec, half, beta0_sq), force, length), half, beta0_sq);
+        }
+        const auto out = steering_body<double>(vec(IDX_PX), vec(IDX_PY), vec(IDX_DELTA), fx, fy, std::hypot(fx, fy),
+                                               length, beta0_sq);
+        egret::Vector6d res = vec;
+        res(IDX_X) += out.x_inc;
+        res(IDX_Y) += out.y_inc;
+        res(IDX_Z) += out.z_inc;
+        res(IDX_PX) = out.px1;
+        res(IDX_PY) = out.py1;
+        return res;
+    }
+
+    egret::Matrix6d rigor_steering_jacobian(const egret::Vector6d &vec, const double fx, const double fy,
+                                            const double length, const double beta0_sq) noexcept {
+        if (std::hypot(fx, fy) * length < STEERING_SMALL_KICK) {
+            // The constant force has no gradient, so the kick Jacobian is the identity
+            const double half = 0.5 * length;
+            const egret::Vector6d mid = rigor_drift_map(vec, half, beta0_sq);
+            return rigor_drift_jacobian(rigor_kick_map(mid, RigorForce{fx, fy}, length), half, beta0_sq) *
+                   rigor_drift_jacobian(vec, half, beta0_sq);
+        }
+        const auto out =
+            steering_body<Dual>(seed(vec(IDX_PX), BEND_PX), seed(vec(IDX_PY), BEND_PY),
+                                seed(vec(IDX_DELTA), BEND_DELTA), fx, fy, std::hypot(fx, fy), length, beta0_sq);
+        constexpr std::array<int, BEND_VARS> STATE_INDEX{IDX_X, IDX_PX, IDX_PY, IDX_DELTA};
+        egret::Matrix6d jac = egret::Matrix6d::Identity();
+        for (const int k : std::views::iota(BEND_PX, BEND_VARS)) {
+            const int col = STATE_INDEX[static_cast<std::size_t>(k)];
+            jac(IDX_X, col) = out.x_inc.d(k);
+            jac(IDX_PX, col) = out.px1.d(k);
+            jac(IDX_Y, col) = out.y_inc.d(k);
+            jac(IDX_PY, col) = out.py1.d(k);
+            jac(IDX_Z, col) = out.z_inc.d(k);
         }
         return jac;
     }

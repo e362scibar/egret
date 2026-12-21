@@ -228,8 +228,8 @@ protected:
     /// @return Force and gradient; zero in the base class.
     virtual util::RigorForce rigor_field(double x, double y) const noexcept(false);
 
-    /// @brief Whether the element-level canonical_rigor map is the exact force-free body (no transverse force).
-    /// @return True if one rigor_body() call replaces the step loop of map_vector() and transfer_matrix(); the step
+    /// @brief Whether the element-level canonical_rigor map has a closed form (force-free body, or constant force).
+    /// @return True if one rigor_exact_map() call replaces the step loop of map_vector() and transfer_matrix(); the step
     ///         size and the integration method then have no effect on them. Trajectories inside the element
     ///         (the array APIs) still follow the step size.
     virtual bool rigor_exact_body() const noexcept {
@@ -248,6 +248,14 @@ protected:
 
     /// @brief Single thin kick (weight 1) of the transverse force, used by zero-length elements.
     RigorStep rigor_thin_kick(const egret::Vector6d &vec, bool want_jacobian) const noexcept(false);
+
+    /// @brief Closed-form map of the whole element, used when rigor_exact_body() is true.
+    /// @param vec Canonical vector at the entrance
+    /// @param beta0_sq Square of the reference velocity
+    /// @param want_jacobian Compute the Jacobian if true
+    /// @return Final vector and Jacobian. The base class returns rigor_body() over the element length.
+    virtual RigorStep rigor_exact_map(const egret::Vector6d &vec, double beta0_sq, bool want_jacobian) const
+        noexcept(false);
 
     /// @brief Exact force-free body (drift, or bend body for h != 0) of the canonical_rigor tracking.
     /// @param vec Canonical vector at the start of the body

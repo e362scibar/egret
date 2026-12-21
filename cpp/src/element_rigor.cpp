@@ -91,6 +91,14 @@ egret::Element::RigorStep egret::Element::rigor_body(const egret::Vector6d &vec,
 }
 
 /**
+ * @brief Closed-form map of the whole element; the base class is the force-free body over the element length.
+ */
+egret::Element::RigorStep egret::Element::rigor_exact_map(const egret::Vector6d &vec, const double beta0_sq,
+                                                          const bool want_jacobian) const noexcept(false) {
+    return rigor_body(vec, length_, beta0_sq, want_jacobian);
+}
+
+/**
  * @brief One step of the canonical_rigor tracking.
  *
  * The symplectic methods compose the exact drift (or, for h != 0, the exact bend body) with thin kicks of the
@@ -192,7 +200,7 @@ egret::Vector6d egret::Element::rigor_map_vector(const egret::Vector6d &vec0, co
         return rigor_thin_kick(vec0, false).vec;
     }
     if (rigor_exact_body()) {
-        return rigor_body(vec0, length_, beta0_sq, false).vec;
+        return rigor_exact_map(vec0, beta0_sq, false).vec;
     }
     egret::Vector6d vec = vec0;
     const std::size_t n_step = eu::step_count(length_, ds);
@@ -241,7 +249,7 @@ egret::Matrix6d egret::Element::rigor_local_transfer_matrix(const std::optional<
         return rigor_thin_kick(vec, true).tmat;
     }
     if (rigor_exact_body()) {
-        return rigor_body(vec, length_, beta0_sq, true).tmat;
+        return rigor_exact_map(vec, beta0_sq, true).tmat;
     }
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
     const std::size_t n_step = eu::step_count(length_, ds);

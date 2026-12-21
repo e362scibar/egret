@@ -103,6 +103,34 @@ namespace egret::util {
                                         double beta0_sq) noexcept;
 
     /**
+     * @brief Exact map of a straight element with a constant transverse force (a thick steering magnet).
+     *
+     * The momentum changes linearly, p(s) = p0 + F s, so x, y and z follow in closed form from the square root of the
+     * longitudinal momentum and one arc angle. Below a total kick |F| L of 1e-8 the symplectic drift-kick-drift
+     * composition (error of order (|F| L)^2) is used, because the closed form divides by |F|.
+     * @param vec Canonical vector at the entrance.
+     * @param fx Force in x per unit length [1/m] (the kick divided by the length).
+     * @param fy Force in y per unit length [1/m].
+     * @param length Element length [m].
+     * @param beta0_sq Square of the reference velocity in units of c.
+     * @return Canonical vector at the exit. NaN components if the particle is lost.
+     */
+    egret::Vector6d rigor_steering_map(const egret::Vector6d &vec, double fx, double fy, double length,
+                                       double beta0_sq) noexcept;
+
+    /**
+     * @brief Jacobian of rigor_steering_map (exact derivative, by forward-mode differentiation of the closed form).
+     * @param vec Canonical vector at the entrance.
+     * @param fx Force in x per unit length [1/m].
+     * @param fy Force in y per unit length [1/m].
+     * @param length Element length [m].
+     * @param beta0_sq Square of the reference velocity in units of c.
+     * @return 6 x 6 Jacobian.
+     */
+    egret::Matrix6d rigor_steering_jacobian(const egret::Vector6d &vec, double fx, double fy, double length,
+                                            double beta0_sq) noexcept;
+
+    /**
      * @brief Thin kick (px, py) += weight * F(x, y).
      * @param vec Canonical vector.
      * @param force Force and gradient at (x, y).

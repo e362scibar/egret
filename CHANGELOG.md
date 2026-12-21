@@ -16,6 +16,11 @@ history and tags; commit hashes are given in parentheses.
   result no longer depends on `ds` or on `integration_method` (MIDPOINT and RK4 now also give the exact map and the
   exact Jacobian for these elements); it agrees with the stepped result to rounding. Trajectories inside an element
   (`map_vector_array`, `transfer_matrix_array`) still follow `ds`. Elements with a transverse force are unchanged.
+- `canonical_rigor`: a thick `Steering` (constant force) is also evaluated in closed form. The momentum is linear in
+  `s` and `P^2` is a quadratic, so `x`, `y` and `z` follow from a square-root difference and one arc angle
+  (`rigor_steering_map` / `rigor_steering_jacobian`, with the exact Jacobian by forward-mode differentiation). Below a
+  total kick of 1e-8 rad it falls back to a symplectic drift-kick-drift composition, because the closed form divides by
+  the force. Quadrupoles and higher multipoles have no closed form under the exact Hamiltonian and still use steps.
 
 ## [0.4.1] - 2026-12-17
 
