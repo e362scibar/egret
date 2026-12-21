@@ -280,6 +280,23 @@ def rigor_thin_kick(
     return rigor_kick_map(vec, force, 1.0), tmat
 
 
+def rigor_body(
+    vec: npt.NDArray[np.floating], curvature: float, length: float, beta0_sq: float, want_jacobian: bool
+) -> tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+    """
+    Exact force-free body of the canonical_rigor tracking: a drift (curvature 0) or a bend body.
+
+    Returns:
+        The final vector and the Jacobian (identity if it was not requested).
+    """
+    eye = np.eye(STATE_DIM)
+    if curvature == 0.0:
+        jac = rigor_drift_jacobian(vec, length, beta0_sq) if want_jacobian else eye
+        return rigor_drift_map(vec, length, beta0_sq), jac
+    jac = rigor_bend_jacobian(vec, curvature, length, beta0_sq) if want_jacobian else eye
+    return rigor_bend_map(vec, curvature, length, beta0_sq), jac
+
+
 def rigor_step(
     vec: npt.NDArray[np.floating],
     ds: float,
@@ -302,11 +319,7 @@ def rigor_step(
     eye = np.eye(STATE_DIM)
 
     def body(v, length):
-        if curvature == 0.0:
-            jac = rigor_drift_jacobian(v, length, beta0_sq) if want_jacobian else eye
-            return rigor_drift_map(v, length, beta0_sq), jac
-        jac = rigor_bend_jacobian(v, curvature, length, beta0_sq) if want_jacobian else eye
-        return rigor_bend_map(v, curvature, length, beta0_sq), jac
+        return rigor_body(v, curvature, length, beta0_sq, want_jacobian)
 
     def kick(v, length):
         force = field(v[IDX_X], v[IDX_Y])

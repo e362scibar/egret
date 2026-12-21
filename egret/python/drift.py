@@ -57,6 +57,12 @@ class Drift(DriftABC, Element):
         return self._with_tracking_settings(Drift(self._name, self._length, self._dx, self._dy, self._ds,
                      self._tilt, self._info))
 
+    def _rigor_exact_body(self) -> bool:
+        '''
+        A drift is the exact force-free body, so the canonical_rigor map needs no stepping.
+        '''
+        return True
+
     def _canonical2_local_transfer_matrix(self, cood0: Coordinate = None, ds: float = 0.1) -> npt.NDArray[np.floating]:
         '''
         Transfer matrix (Jacobian of the drift map) of the element.

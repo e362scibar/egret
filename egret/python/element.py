@@ -27,7 +27,7 @@ from .envelope import Envelope
 from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
-from .rigor_util import RigorForce, ZERO_FORCE, rigor_step, rigor_thin_kick, step_count
+from .rigor_util import RigorForce, ZERO_FORCE, rigor_body, rigor_step, rigor_thin_kick, step_count
 from .drift_util import drift_map, drift_jacobian, IDX_DELTA, IDX_Z, STATE_DIM, ZERO_VECTOR
 from .geometric_util import (TRANSVERSE_DIM, geometric_jacobian, geometric_jacobian_to_canonical, to_canonical,
                              to_geometric)
@@ -442,6 +442,14 @@ class Element(ElementABC, Object):
         '''
         return ZERO_FORCE
 
+    def _rigor_exact_body(self) -> bool:
+        '''
+        Whether the element-level canonical_rigor map is the exact force-free body (no transverse force). If so,
+        map_vector and transfer_matrix evaluate it in one call and ignore ds and the integration method; trajectories
+        inside the element (the array APIs) still follow ds.
+        '''
+        return False
+
     def _rigor_supported(self) -> bool:
         '''
         Whether the canonical_rigor tracking method is implemented for this leaf class.
@@ -487,6 +495,8 @@ class Element(ElementABC, Object):
                 return vec
             return rigor_thin_kick(vec, self._rigor_field, False)[0]
         beta0_sq = self._rigor_beta0_sq()
+        if self._rigor_exact_body():
+            return rigor_body(vec, self._rigor_curvature(), self._length, beta0_sq, False)[0]
         n_step = step_count(self._length, ds)
         step = self._length / n_step
         for _ in range(n_step):
@@ -522,6 +532,8 @@ class Element(ElementABC, Object):
                 return np.eye(STATE_DIM)
             return rigor_thin_kick(vec, self._rigor_field, True)[1]
         beta0_sq = self._rigor_beta0_sq()
+        if self._rigor_exact_body():
+            return rigor_body(vec, self._rigor_curvature(), self._length, beta0_sq, True)[1]
         n_step = step_count(self._length, ds)
         step = self._length / n_step
         tmat = np.eye(STATE_DIM)

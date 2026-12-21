@@ -221,6 +221,11 @@ public:
         return angle_ / length_;
     }
 
+    /// @brief A dipole without a quadrupole component is the exact bend body.
+    bool rigor_exact_body() const noexcept override {
+        return k1_ == 0.0;
+    }
+
     /// @brief Quadrupole component force (-k1 x, k1 y) of the combined-function dipole, in the element frame.
     egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;
 

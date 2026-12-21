@@ -64,6 +64,33 @@ egret::Element::RigorStep egret::Element::rigor_thin_kick(const egret::Vector6d 
 }
 
 /**
+ * @brief Exact force-free body of the canonical_rigor tracking: a drift, or a bend body for h != 0.
+ * @param vec Canonical vector at the start of the body
+ * @param length Length of the body [m]
+ * @param beta0_sq Square of the reference velocity
+ * @param want_jacobian Compute the Jacobian if true
+ * @return Final vector and Jacobian (identity if it was not requested)
+ */
+egret::Element::RigorStep egret::Element::rigor_body(const egret::Vector6d &vec, const double length,
+                                                     const double beta0_sq, const bool want_jacobian) const
+    noexcept(false) {
+    const double curvature = rigor_curvature();
+    RigorStep out;
+    if (curvature == 0.0) {
+        out.vec = eu::rigor_drift_map(vec, length, beta0_sq);
+        if (want_jacobian) {
+            out.tmat = eu::rigor_drift_jacobian(vec, length, beta0_sq);
+        }
+        return out;
+    }
+    out.vec = eu::rigor_bend_map(vec, curvature, length, beta0_sq);
+    if (want_jacobian) {
+        out.tmat = eu::rigor_bend_jacobian(vec, curvature, length, beta0_sq);
+    }
+    return out;
+}
+
+/**
  * @brief One step of the canonical_rigor tracking.
  *
  * The symplectic methods compose the exact drift (or, for h != 0, the exact bend body) with thin kicks of the
@@ -76,20 +103,8 @@ egret::Element::RigorStep egret::Element::rigor_step(const egret::Vector6d &vec,
     const auto field_at = [this](const egret::Vector6d &v) {
         return rigor_field(v(IDX_X), v(IDX_Y));
     };
-    const auto body = [beta0_sq, want_jacobian, curvature](const egret::Vector6d &v, const double length) {
-        RigorStep out;
-        if (curvature == 0.0) {
-            out.vec = eu::rigor_drift_map(v, length, beta0_sq);
-            if (want_jacobian) {
-                out.tmat = eu::rigor_drift_jacobian(v, length, beta0_sq);
-            }
-            return out;
-        }
-        out.vec = eu::rigor_bend_map(v, curvature, length, beta0_sq);
-        if (want_jacobian) {
-            out.tmat = eu::rigor_bend_jacobian(v, curvature, length, beta0_sq);
-        }
-        return out;
+    const auto body = [this, beta0_sq, want_jacobian](const egret::Vector6d &v, const double length) {
+        return rigor_body(v, length, beta0_sq, want_jacobian);
     };
     const auto kick = [&field_at, want_jacobian](const egret::Vector6d &v, const double length) {
         const eu::RigorForce force = field_at(v);
@@ -176,6 +191,9 @@ egret::Vector6d egret::Element::rigor_map_vector(const egret::Vector6d &vec0, co
         }
         return rigor_thin_kick(vec0, false).vec;
     }
+    if (rigor_exact_body()) {
+        return rigor_body(vec0, length_, beta0_sq, false).vec;
+    }
     egret::Vector6d vec = vec0;
     const std::size_t n_step = eu::step_count(length_, ds);
     const double step = length_ / static_cast<double>(n_step);
@@ -221,6 +239,9 @@ egret::Matrix6d egret::Element::rigor_local_transfer_matrix(const std::optional<
             return egret::Matrix6d::Identity();
         }
         return rigor_thin_kick(vec, true).tmat;
+    }
+    if (rigor_exact_body()) {
+        return rigor_body(vec, length_, beta0_sq, true).tmat;
     }
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
     const std::size_t n_step = eu::step_count(length_, ds);

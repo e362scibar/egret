@@ -133,6 +133,11 @@ public:
     geometric_local_transfer_matrix_array(const egret::Vector6d &geometric, double ds = 0.1,
                                           bool endpoint = false) const noexcept(false) override;
 
+    /// @brief A drift is the exact force-free body, so the canonical_rigor map needs no stepping.
+    bool rigor_exact_body() const noexcept override {
+        return true;
+    }
+
     /**
      * @brief Clone the Drift object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Drift object

@@ -9,6 +9,14 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Changed
+
+- `canonical_rigor`: `Drift` and a `Dipole` without a quadrupole component (`k1 == 0`) are the exact force-free body,
+  so `map_vector` and `transfer_matrix` now evaluate them in one closed-form call instead of `ceil(L / ds)` steps. The
+  result no longer depends on `ds` or on `integration_method` (MIDPOINT and RK4 now also give the exact map and the
+  exact Jacobian for these elements); it agrees with the stepped result to rounding. Trajectories inside an element
+  (`map_vector_array`, `transfer_matrix_array`) still follow `ds`. Elements with a transverse force are unchanged.
+
 ## [0.4.1] - 2026-12-17
 
 Highlights: the `geometric` tracking method, which reproduces the maps of egret v0.3.3, as a third `tracking_method`,

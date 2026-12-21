@@ -220,6 +220,12 @@ class Dipole(DipoleABC, Element):
         '''
         return self._angle / self._length
 
+    def _rigor_exact_body(self) -> bool:
+        '''
+        A dipole without a quadrupole component is the exact bend body.
+        '''
+        return self._k1 == 0.0
+
     def _rigor_field(self, x: float, y: float) -> RigorForce:
         '''
         Quadrupole component force (-k1 x, k1 y) of the combined-function dipole, in the element frame.

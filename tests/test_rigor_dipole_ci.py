@@ -260,3 +260,35 @@ def test_pure_bend_keeps_precision_at_tiny_amplitude(backend, angle):
     minus = elem.transfer(backend.Coordinate(-TINY_AMPLITUDE * TINY_DIRECTION), ds=step)[0].vector
     odd = 0.5 * (np.asarray(plus) - np.asarray(minus))
     assert_close(odd, TINY_AMPLITUDE * (linear @ TINY_DIRECTION), atol=TINY_ATOL)
+
+
+@pytest.mark.parametrize("step", [0.01, STEP, LENGTH])
+@pytest.mark.parametrize("angle", ANGLES)
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_pure_dipole_one_shot_is_independent_of_step_and_method(backend, method, angle, step):
+    """Without a gradient the bend body is exact: ds and the integration method (even RK4) have no effect."""
+    elem = configure(make(backend, angle), method)
+    assert_close(elem.map_vector(VECTOR, step), reference_bend(VECTOR, angle, 0.0), EXACT_ATOL)
+    cood = backend.Coordinate(VECTOR)
+    ref = configure(make(backend, angle), "symplectic4")
+    assert_close(
+        np.asarray(elem.transfer_matrix(cood, step)), np.asarray(ref.transfer_matrix(cood, LENGTH)), EXACT_ATOL
+    )
+
+
+@pytest.mark.parametrize("angle", ANGLES)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_pure_dipole_array_endpoint_matches_one_shot(backend, angle):
+    elem = configure(make(backend, angle))
+    vecs = np.asarray(elem.map_vector_array(VECTOR, STEP, True))
+    assert vecs.shape[1] > 2
+    assert_close(vecs[:, -1], elem.map_vector(VECTOR, STEP), EXACT_ATOL)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_gradient_dipole_is_not_one_shot(backend):
+    """A dipole with a gradient still depends on the step size (the one-shot path is not applied)."""
+    coarse = configure(make(backend, 0.2, K1), "symplectic2").map_vector(VECTOR, LENGTH)
+    fine = configure(make(backend, 0.2, K1), "symplectic2").map_vector(VECTOR, STEP / 5.0)
+    assert np.abs(coarse - fine).max() > EXACT_ATOL

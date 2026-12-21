@@ -225,3 +225,36 @@ def test_lattice_of_straight_elements_with_offsets(backend):
     tmat = np.asarray(lat.transfer_matrix(backend.Coordinate(VECTOR), STEP))
     jac = numerical_jacobian(lambda v: np.asarray(lat.transfer(backend.Coordinate(v), None, None, STEP)[0].vector), VECTOR)
     assert_close(tmat, jac, JACOBIAN_ATOL)
+
+
+@pytest.mark.parametrize("step", [0.01, STEP, 0.7, 5.0])
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_drift_one_shot_is_independent_of_step_and_method(backend, method, step):
+    """The drift is the exact body, so map_vector and transfer_matrix ignore ds and the integration method."""
+    elem = configure(backend.Drift("D", 1.0), method)
+    ref = configure(backend.Drift("D", 1.0), "symplectic4")
+    assert_close(elem.map_vector(VECTOR, step), ref.map_vector(VECTOR, 1.0), EXACT_ATOL)
+    cood = backend.Coordinate(VECTOR)
+    assert_close(
+        np.asarray(elem.transfer_matrix(cood, step)), np.asarray(ref.transfer_matrix(cood, 1.0)), EXACT_ATOL
+    )
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_drift_one_shot_jacobian_is_exact_derivative_and_symplectic(backend, method):
+    elem = configure(backend.Drift("D", 1.0), method)
+    mat = np.asarray(elem.transfer_matrix(backend.Coordinate(VECTOR), STEP))
+    assert_close(mat, numerical_jacobian(lambda v: elem.map_vector(v, STEP), VECTOR), JACOBIAN_ATOL)
+    form = symplectic_form()
+    assert_close(mat.T @ form @ mat, form, SYMPLECTIC_ATOL)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_drift_array_still_follows_step(backend):
+    """Trajectories inside the element keep the step size; the endpoint agrees with the one-shot map."""
+    elem = configure(backend.Drift("D", 1.0))
+    vecs = np.asarray(elem.map_vector_array(VECTOR, STEP, True))
+    assert vecs.shape[1] == round(1.0 / STEP) + 1
+    assert_close(vecs[:, -1], elem.map_vector(VECTOR, STEP), EXACT_ATOL)
