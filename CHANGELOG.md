@@ -7,7 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 where a minor-version bump may contain breaking changes. Entries for releases up to 0.3.2 are reconstructed from the git
 history and tags; commit hashes are given in parentheses.
 
-## [Unreleased]
+## [0.4.2] - 2026-12-21
+
+Highlights: the `canonical_fixed_delta` tracking method, now the default (the Hamiltonian expanded only in the transverse variables at a
+fixed momentum deviation), with one-shot closed-form maps for quadrupoles and combined-function dipoles, and one-shot
+closed-form `canonical_rigor` maps for drifts, dipoles without a gradient and thick steering magnets (SPring-8-II one-turn
+`transfer` is about 3x faster under `canonical_rigor` and about 4x faster under `canonical_fixed_delta`, with no change of the
+`canonical_rigor` tunes, optics or radiation integrals).
 
 ### Added
 
@@ -23,6 +29,13 @@ history and tags; commit hashes are given in parentheses.
 
 ### Changed
 
+- **The default tracking method is now `canonical_fixed_delta`** (it was `canonical_rigor`). Quadrupoles and
+  combined-function dipoles are closed-form maps, so the tunes and optics no longer depend on `ds`; the SPring-8-II
+  tune error with respect to the exact map is about 2e-9 at any `ds` (`canonical_rigor` needs `ds <= 0.02` for 2e-5),
+  and the chromaticity differs by about 0.01. Amplitude-dependent terms of the quadrupoles are dropped (third order in
+  the amplitude), and the bend plane of a combined-function dipole has an error of order `delta^2`. Set
+  `tracking_method = "canonical_rigor"` to recover the exact Hamiltonian. Stored results computed with the previous
+  default differ at these levels.
 - `canonical_rigor`: `Drift` and a `Dipole` without a quadrupole component (`k1 == 0`) are the exact force-free body,
   so `map_vector` and `transfer_matrix` now evaluate them in one closed-form call instead of `ceil(L / ds)` steps. The
   result no longer depends on `ds` or on `integration_method` (MIDPOINT and RK4 now also give the exact map and the

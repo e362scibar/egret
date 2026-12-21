@@ -72,7 +72,7 @@ Notes:
  a CMake build under `egret/cpp` and copy the produced `cppegret` shared object
  into the `egret/` package directory for local testing.
 
-## Coordinates and Hamiltonian (v0.4.0, `geometric` since v0.4.1)
+## Coordinates and Hamiltonian (v0.4.0, `geometric` since v0.4.1, `canonical_fixed_delta` since v0.4.2)
 
 - The state is the canonical 6D vector `[x, px, y, py, z, delta]` (`Coordinate`, `Dispersion`, 6xN arrays). Transfer matrices are 6x6;
   `Envelope` stays transverse (4x4) and receives the `[:4, :4]` block.
@@ -80,7 +80,7 @@ Notes:
   and given by `Ring`; `beta0 = 1` if unset). `x' = px/(1 + delta)` and `y' = py/(1 + delta)` are derived
   on demand (`Coordinate.xp`, `Coordinate.yp`).
 - `Element.tracking_method` selects the Hamiltonian (set recursively over `Lattice` and `Ring`, kept by `copy()`/`clone()`):
-  - `canonical_rigor` (default): the exact Hamiltonian `H = delta - (1 + h x) P + h x + h^2 x^2/2 + V(x, y)` with
+  - `canonical_rigor`: the exact Hamiltonian `H = delta - (1 + h x) P + h x + h^2 x^2/2 + V(x, y)` with
     `P = sqrt(1 + 2 delta + beta0^2 delta^2 - px^2 - py^2)`. A drift, a dipole without a gradient (`k1 = 0`) and a thick steering
     magnet (constant force) have closed-form solutions: `map_vector` and `transfer_matrix` evaluate them in one call (exact Jacobian),
     independent of `ds` and of the integration method (trajectories inside the element, the `*_array` APIs, still follow `ds`).
@@ -89,7 +89,7 @@ Notes:
     `midpoint`/`rk4` (their Jacobian is approximate). Chromaticity, path length and the transverse kinematics are exact. The result
     converges to the exact map as `ds` shrinks, so strong quadrupoles need a short `ds` (SPring-8-II tunes are off by 7e-3 at `ds = 0.1`
     and 2e-5 at `ds = 0.02`).
-  - `canonical_fixed_delta` (v0.4.2): the Hamiltonian expanded only in the transverse variables at a fixed momentum deviation
+  - `canonical_fixed_delta` (default since v0.4.2): the Hamiltonian expanded only in the transverse variables at a fixed momentum deviation
     (`delta` is a constant of motion; dynamics_notes Memo 2026-012). With `P = sqrt(1 + 2 delta + beta0^2 delta^2)`:
     `H = -P + delta + h (1 - P) x + (px^2 + py^2)/(2 P) + (h^2 + k) x^2/2 - k y^2/2 + V_nl(x, y)`, so `x' = px/P` and the focusing
     strength is `k/P`. A quadrupole and a combined-function dipole (`k1 != 0`) have closed-form maps (one call, independent of `ds` and

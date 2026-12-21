@@ -72,7 +72,7 @@ protected:
     //! Integration method used by the tracking functions (set recursively for composite elements)
     IntegrationMethod integration_method_{IntegrationMethod::SYMPLECTIC4};
     //! Tracking method (set recursively for composite elements)
-    TrackingMethod tracking_method_{TrackingMethod::CANONICAL_RIGOR};
+    TrackingMethod tracking_method_{TrackingMethod::CANONICAL_FIXED_DELTA};
     //! Beam energy in eV (set recursively for composite elements); unset means beta0 = 1
     std::optional<double> beam_energy_{std::nullopt};
     //! Vector of child elements (for composite elements)

@@ -39,7 +39,7 @@ from typing import List, Tuple
 INTEGRATION_METHODS = ('midpoint', 'rk4', 'symplectic1', 'symplectic2', 'symplectic4')
 DEFAULT_INTEGRATION_METHOD = 'symplectic4'
 TRACKING_METHODS = ('canonical2', 'canonical_rigor', 'geometric', 'canonical_fixed_delta')
-DEFAULT_TRACKING_METHOD = 'canonical_rigor'
+DEFAULT_TRACKING_METHOD = 'canonical_fixed_delta'
 ELECTRON_REST_ENERGY_EV = 510998.95
 
 class Element(ElementABC, Object):
