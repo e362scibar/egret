@@ -81,8 +81,11 @@ Notes:
   on demand (`Coordinate.xp`, `Coordinate.yp`).
 - `Element.tracking_method` selects the Hamiltonian (set recursively over `Lattice` and `Ring`, kept by `copy()`/`clone()`):
   - `canonical_rigor` (default): the exact Hamiltonian `H = delta - (1 + h x) P + h x + h^2 x^2/2 + V(x, y)` with
-    `P = sqrt(1 + 2 delta + beta0^2 delta^2 - px^2 - py^2)`, integrated numerically for every element (linear ones included) with the
-    element integration method: exact drift or exact bend body plus thin kicks for the symplectic methods, classical RK for
+    `P = sqrt(1 + 2 delta + beta0^2 delta^2 - px^2 - py^2)`. A drift, a dipole without a gradient (`k1 = 0`) and a thick steering
+    magnet (constant force) have closed-form solutions: `map_vector` and `transfer_matrix` evaluate them in one call (exact Jacobian),
+    independent of `ds` and of the integration method (trajectories inside the element, the `*_array` APIs, still follow `ds`).
+    Every other element (quadrupole, sextupole, octupole, dipole with `k1 != 0`) is integrated numerically with the element
+    integration method: exact drift or exact bend body plus thin kicks for the symplectic methods, classical RK for
     `midpoint`/`rk4` (their Jacobian is approximate). Chromaticity, path length and the transverse kinematics are exact. The result
     converges to the exact map as `ds` shrinks, so strong quadrupoles need a short `ds` (SPring-8-II tunes are off by 7e-3 at `ds = 0.1`
     and 2e-5 at `ds = 0.02`).
