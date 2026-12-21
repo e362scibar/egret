@@ -132,6 +132,15 @@ Setter/getter policy:
     `midpoint`/`rk4` (their Jacobian is approximate). Chromaticity, path length and the transverse kinematics are exact. The result
     converges to the exact map as `ds` shrinks, so strong quadrupoles need a short `ds` (SPring-8-II tunes are off by 7e-3 at `ds = 0.1`
     and 2e-5 at `ds = 0.02`).
+  - `canonical_fixed_delta` (v0.4.2): the Hamiltonian expanded only in the transverse variables at a fixed momentum deviation
+    (`delta` is a constant of motion; dynamics_notes Memo 2026-012). With `P = sqrt(1 + 2 delta + beta0^2 delta^2)`:
+    `H = -P + delta + h (1 - P) x + (px^2 + py^2)/(2 P) + (h^2 + k) x^2/2 - k y^2/2 + V_nl(x, y)`, so `x' = px/P` and the focusing
+    strength is `k/P`. A quadrupole and a combined-function dipole (`k1 != 0`) have closed-form maps (one call, independent of `ds` and
+    of the integration method; the map is exact to first order in the transverse variables for any `delta`, the quadratic path-length
+    term is integrated analytically so the 6x6 map is symplectic). Drift, a dipole with `k1 = 0` and a thick steering magnet are
+    exactly the `canonical_rigor` maps. Sextupole, octupole and other multipoles are integrated with the fixed-delta drift `x += L px/P`
+    plus thin kicks. Differences from `canonical_rigor` are of third order in the amplitude for a quadrupole (and of order `delta^2` in
+    the bend plane of a combined-function dipole, whose bend frequency is truncated).
   - `canonical2`: the strict second-order Hamiltonian `H = (px^2 + py^2)/2 + element terms` solved in closed form for linear elements;
     no chromaticity. A dipole has `H = ... + (k1 + h^2) x^2/2 - k1 y^2/2 - h delta x` and `dz/ds = -h x`; other elements leave `z`
     unchanged except for the beta0 phase slip `z' = delta/gamma0^2` when a beam energy is set. Maps agree with v0.3.3 only at `delta = 0`.

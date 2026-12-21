@@ -29,6 +29,7 @@
 #include <ranges>
 #include <stdexcept>
 
+#include "egret/fixed_delta_util.hpp"
 #include "egret/geometric_magnet_util.hpp"
 
 /**
@@ -142,6 +143,20 @@ egret::util::RigorForce egret::Quadrupole::rigor_field(const double x, const dou
     force.gxy = grad(0, 1);
     force.gyy = grad(1, 1);
     return force;
+}
+
+egret::Element::RigorStep egret::Quadrupole::rigor_exact_map(const egret::Vector6d &vec, const double length,
+                                                             const double beta0_sq, const bool want_jacobian) const
+    noexcept(false) {
+    const auto [strength_x, strength_y] = plane_strengths();
+    const util::FixedDeltaPlane plane_x{strength_x.k, 0.0, strength_x.f};
+    const util::FixedDeltaPlane plane_y{strength_y.k, 0.0, strength_y.f};
+    RigorStep out;
+    out.vec = util::fixed_delta_map(vec, length, beta0_sq, plane_x, plane_y, tilt_);
+    if (want_jacobian) {
+        out.tmat = util::fixed_delta_jacobian(vec, length, beta0_sq, plane_x, plane_y, tilt_);
+    }
+    return out;
 }
 
 std::array<double, 2> egret::Quadrupole::geometric_steering_offset() const noexcept(false) {

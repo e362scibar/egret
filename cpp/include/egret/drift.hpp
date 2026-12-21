@@ -138,6 +138,11 @@ public:
         return true;
     }
 
+    /// @brief A drift keeps the exact drift under canonical_fixed_delta.
+    bool rigor_fixed_delta_drift() const noexcept override {
+        return false;
+    }
+
     /**
      * @brief Clone the Drift object.
      * @return std::shared_ptr<Element> Shared pointer to the cloned Drift object

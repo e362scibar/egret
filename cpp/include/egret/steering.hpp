@@ -189,8 +189,13 @@ public:
     }
 
     /// @brief Closed-form map over the whole magnet (see util::rigor_steering_map).
-    RigorStep rigor_exact_map(const egret::Vector6d &vec, double beta0_sq, bool want_jacobian) const
+    RigorStep rigor_exact_map(const egret::Vector6d &vec, double length, double beta0_sq, bool want_jacobian) const
         noexcept(false) override;
+
+    /// @brief A steering magnet keeps the exact drift under canonical_fixed_delta.
+    bool rigor_fixed_delta_drift() const noexcept override {
+        return false;
+    }
 
     /// @brief A zero-length steering magnet applies its kick as a thin kick.
     bool rigor_acts_on_zero_length() const noexcept override {

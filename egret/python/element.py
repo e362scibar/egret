@@ -27,6 +27,7 @@ from .envelope import Envelope
 from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
+from .fixed_delta_util import fixed_delta_drift_jacobian, fixed_delta_drift_map
 from .rigor_util import RigorForce, ZERO_FORCE, rigor_body, rigor_step, rigor_thin_kick, step_count
 from .drift_util import drift_map, drift_jacobian, IDX_DELTA, IDX_Z, STATE_DIM, ZERO_VECTOR
 from .geometric_util import (TRANSVERSE_DIM, geometric_jacobian, geometric_jacobian_to_canonical, to_canonical,
@@ -37,7 +38,7 @@ from typing import List, Tuple
 
 INTEGRATION_METHODS = ('midpoint', 'rk4', 'symplectic1', 'symplectic2', 'symplectic4')
 DEFAULT_INTEGRATION_METHOD = 'symplectic4'
-TRACKING_METHODS = ('canonical2', 'canonical_rigor', 'geometric')
+TRACKING_METHODS = ('canonical2', 'canonical_rigor', 'geometric', 'canonical_fixed_delta')
 DEFAULT_TRACKING_METHOD = 'canonical_rigor'
 ELECTRON_REST_ENERGY_EV = 510998.95
 
@@ -120,7 +121,7 @@ class Element(ElementABC, Object):
     @property
     def tracking_method(self) -> str:
         '''
-        Tracking method ('canonical2', 'canonical_rigor' or 'geometric') of this element.
+        Tracking method ('canonical2', 'canonical_rigor', 'canonical_fixed_delta' or 'geometric') of this element.
 
         For a composite element, the value last given to the setter.
         '''
@@ -137,7 +138,7 @@ class Element(ElementABC, Object):
         Quantities cached by a Ring (closed orbit, optics) are not recomputed; call Ring.update() again.
 
         Args:
-            method str: Tracking method ('canonical2', 'canonical_rigor' or 'geometric').
+            method str: Tracking method ('canonical2', 'canonical_rigor', 'canonical_fixed_delta' or 'geometric').
 
         Raises:
             ValueError: If the method name is unknown.
@@ -442,13 +443,49 @@ class Element(ElementABC, Object):
         '''
         return ZERO_FORCE
 
-    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], beta0_sq: float, want_jacobian: bool) \
+    def _fixed_delta(self) -> bool:
+        '''
+        Whether the tracking method is canonical_fixed_delta.
+        '''
+        return self._tracking_method == 'canonical_fixed_delta'
+
+    def _uses_rigor_machinery(self) -> bool:
+        '''
+        Whether the tracking runs through the rigor machinery (canonical_rigor or canonical_fixed_delta).
+        '''
+        return self._tracking_method == 'canonical_rigor' or self._fixed_delta()
+
+    def _rigor_fixed_delta_drift(self) -> bool:
+        '''
+        Whether the straight body of a stepped element is the fixed-delta drift x += L px / P. True under
+        canonical_fixed_delta; Drift, Steering and Dipole override it to keep the exact drift.
+        '''
+        return self._fixed_delta()
+
+    def _rigor_fixed_delta_closed_form(self) -> bool:
+        '''
+        Whether the element uses the fixed-delta closed form (so its array APIs evaluate it at every position).
+        '''
+        return False
+
+    def _rigor_body(self, vec: npt.NDArray[np.floating], length: float, beta0_sq: float, want_jacobian: bool) \
             -> tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
-        Closed-form map of the whole element (used when _rigor_exact_body is True) and its Jacobian. The base class is
-        the force-free body over the element length.
+        Force-free body: a drift, or a bend body for h != 0. Under canonical_fixed_delta a straight body of a stepped
+        element is the fixed-delta drift.
         '''
-        return rigor_body(vec, self._rigor_curvature(), self._length, beta0_sq, want_jacobian)
+        if self._rigor_curvature() == 0. and self._rigor_fixed_delta_drift():
+            jac = fixed_delta_drift_jacobian(vec, length, beta0_sq) if want_jacobian else np.eye(STATE_DIM)
+            return fixed_delta_drift_map(vec, length, beta0_sq), jac
+        return rigor_body(vec, self._rigor_curvature(), length, beta0_sq, want_jacobian)
+
+    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], length: float, beta0_sq: float, want_jacobian: bool) \
+            -> tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Closed-form map over the given length (the element length for a full pass; used when _rigor_exact_body is
+        True) and its Jacobian. The base class is the force-free body.
+        '''
+        return self._rigor_body(vec, length, beta0_sq, want_jacobian)
 
     def _rigor_exact_body(self) -> bool:
         '''
@@ -490,7 +527,7 @@ class Element(ElementABC, Object):
         One canonical_rigor step with the integration method of this element.
         '''
         return rigor_step(vec, ds, beta0_sq, want_jacobian, self._integration_method, self._rigor_curvature(),
-                          self._rigor_field)
+                          self._rigor_field, self._rigor_curvature() == 0. and self._rigor_fixed_delta_drift())
 
     def _rigor_map_vector(self, vec0: npt.NDArray[np.floating], ds: float) -> npt.NDArray[np.floating]:
         '''
@@ -504,7 +541,7 @@ class Element(ElementABC, Object):
             return rigor_thin_kick(vec, self._rigor_field, False)[0]
         beta0_sq = self._rigor_beta0_sq()
         if self._rigor_exact_body():
-            return self._rigor_exact_map(vec, beta0_sq, False)[0]
+            return self._rigor_exact_map(vec, self._length, beta0_sq, False)[0]
         n_step = step_count(self._length, ds)
         step = self._length / n_step
         for _ in range(n_step):
@@ -524,6 +561,11 @@ class Element(ElementABC, Object):
             vec = rigor_thin_kick(vec, self._rigor_field, False)[0]
         out = np.empty((STATE_DIM, len(s_ary)))
         out[:, 0] = vec
+        if self._rigor_fixed_delta_closed_form():
+            # The closed form is evaluated from the entrance at every position, so no step error accumulates
+            for i in range(1, len(s_ary)):
+                out[:, i] = self._rigor_exact_map(np.array(vec0, dtype=float), s_ary[i], beta0_sq, False)[0]
+            return out
         for i in range(len(s_ary) - 1):
             vec = self._rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, False)[0]
             out[:, i + 1] = vec
@@ -541,7 +583,7 @@ class Element(ElementABC, Object):
             return rigor_thin_kick(vec, self._rigor_field, True)[1]
         beta0_sq = self._rigor_beta0_sq()
         if self._rigor_exact_body():
-            return self._rigor_exact_map(vec, beta0_sq, True)[1]
+            return self._rigor_exact_map(vec, self._length, beta0_sq, True)[1]
         n_step = step_count(self._length, ds)
         step = self._length / n_step
         tmat = np.eye(STATE_DIM)
@@ -563,6 +605,10 @@ class Element(ElementABC, Object):
         if self._length == 0. and self._rigor_acts_on_zero_length():
             tmat = rigor_thin_kick(vec, self._rigor_field, True)[1]
         tmats = [tmat]
+        if self._rigor_fixed_delta_closed_form():
+            for i in range(1, len(s_ary)):
+                tmats.append(self._rigor_exact_map(vec, s_ary[i], beta0_sq, True)[1])
+            return np.array(tmats), s_ary
         for i in range(len(s_ary) - 1):
             vec, tmat_step = self._rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, True)
             tmat = tmat_step @ tmat
@@ -581,7 +627,7 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: 6x6 transfer matrix.
         '''
-        if self._tracking_method == 'canonical_rigor':
+        if self._uses_rigor_machinery():
             return self._rigor_local_transfer_matrix(cood0, ds)
         if self._tracking_method == 'geometric':
             return self._geometric_canonical_local_transfer_matrix(cood0, ds)
@@ -604,7 +650,7 @@ class Element(ElementABC, Object):
             npt.NDArray[np.floating]: Transfer matrix array of shape (N, 6, 6).
             npt.NDArray[np.floating]: Longitudinal positions [m].
         '''
-        if self._tracking_method == 'canonical_rigor':
+        if self._uses_rigor_machinery():
             return self._rigor_local_transfer_matrix_array(cood0, ds, endpoint)
         if self._tracking_method == 'geometric':
             return self._geometric_canonical_local_transfer_matrix_array(cood0, ds, endpoint)
@@ -1002,7 +1048,7 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: Canonical vector at the end of the element.
         '''
-        if self._tracking_method == 'canonical_rigor':
+        if self._uses_rigor_machinery():
             return self._rigor_map_vector(vec0, ds)
         if self._tracking_method == 'geometric':
             return self._geometric_canonical_map_vector(vec0, ds)
@@ -1120,7 +1166,7 @@ class Element(ElementABC, Object):
         Returns:
             npt.NDArray[np.floating]: Canonical vectors with shape (6, N) on the grid of s_array(ds, endpoint).
         '''
-        if self._tracking_method == 'canonical_rigor':
+        if self._uses_rigor_machinery():
             return self._rigor_map_vector_array(vec0, ds, endpoint)
         if self._tracking_method == 'geometric':
             return self._geometric_canonical_map_vector_array(vec0, ds, endpoint)

@@ -30,6 +30,7 @@
 #include <ranges>
 #include <stdexcept>
 
+#include "egret/fixed_delta_util.hpp"
 #include "egret/geometric_magnet_util.hpp"
 
 /**
@@ -180,6 +181,23 @@ egret::Dipole::radiation_integrals(const Coordinate &cood0, const Envelope &evlp
                                                      gv_array * eta_v_array * eta_v_array),
                                            dz);
     return std::make_tuple(I2, I4, I5u, I5v, I4u, I4v);
+}
+
+egret::Element::RigorStep egret::Dipole::rigor_exact_map(const egret::Vector6d &vec, const double length,
+                                                         const double beta0_sq, const bool want_jacobian) const
+    noexcept(false) {
+    if (k1_ == 0.0) {
+        return rigor_body(vec, length, beta0_sq, want_jacobian);
+    }
+    const double curvature = rigor_curvature();
+    const util::FixedDeltaPlane plane_x{curvature * curvature + k1_, curvature, 0.0};
+    const util::FixedDeltaPlane plane_y{-k1_, 0.0, 0.0};
+    RigorStep out;
+    out.vec = util::fixed_delta_map(vec, length, beta0_sq, plane_x, plane_y);
+    if (want_jacobian) {
+        out.tmat = util::fixed_delta_jacobian(vec, length, beta0_sq, plane_x, plane_y);
+    }
+    return out;
 }
 
 egret::util::RigorForce egret::Dipole::rigor_field(const double x, const double y) const noexcept(false) {

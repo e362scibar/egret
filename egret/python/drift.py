@@ -57,6 +57,12 @@ class Drift(DriftABC, Element):
         return self._with_tracking_settings(Drift(self._name, self._length, self._dx, self._dy, self._ds,
                      self._tilt, self._info))
 
+    def _rigor_fixed_delta_drift(self) -> bool:
+        '''
+        A drift keeps the exact drift under canonical_fixed_delta.
+        '''
+        return False
+
     def _rigor_exact_body(self) -> bool:
         '''
         A drift is the exact force-free body, so the canonical_rigor map needs no stepping.

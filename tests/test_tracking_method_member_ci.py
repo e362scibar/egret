@@ -28,7 +28,7 @@ import egret.cpp as cppegret
 import egret.python as pyegret
 
 BACKENDS = [cppegret, pyegret]
-TRACKING_METHODS = ["canonical2", "canonical_rigor", "geometric"]
+TRACKING_METHODS = ["canonical2", "canonical_rigor", "geometric", "canonical_fixed_delta"]
 DEFAULT_TRACKING_METHOD = "canonical_rigor"
 LENGTH = 0.4
 ANGLE = 0.05
@@ -148,8 +148,9 @@ def test_ring_copy_keeps_the_settings(backend):
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
-def test_canonical_rigor_runs_for_every_leaf(backend):
+@pytest.mark.parametrize("method", ["canonical_rigor", "canonical_fixed_delta"])
+def test_canonical_rigor_runs_for_every_leaf(backend, method):
     lat = make_lattice(backend)
-    lat.tracking_method = "canonical_rigor"
+    lat.tracking_method = method
     cood, _, _ = lat.transfer(backend.Coordinate(np.zeros(6)))
     assert np.all(np.isfinite(np.asarray(cood.vector)))

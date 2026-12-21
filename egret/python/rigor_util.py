@@ -35,6 +35,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .drift_util import IDX_DELTA, IDX_PX, IDX_PY, IDX_X, IDX_Y, IDX_Z, STATE_DIM
+from .fixed_delta_util import fixed_delta_drift_jacobian, fixed_delta_drift_map, fixed_delta_rhs
 
 TWO: Final[float] = 2.0
 HALF: Final[float] = 0.5
@@ -386,9 +387,11 @@ def rigor_step(
     method: str,
     curvature: float,
     field: FieldFunction,
+    fixed_delta_straight: bool = False,
 ) -> tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
     """
-    One step of the canonical_rigor tracking.
+    One step of the canonical_rigor tracking. With fixed_delta_straight (canonical_fixed_delta, curvature 0) the
+    force-free body is the fixed-delta drift and midpoint / rk4 integrate the fixed-delta equations of motion.
 
     The symplectic methods compose the exact drift (or, for h != 0, the exact bend body) with thin kicks of the
     transverse force; midpoint and rk4 integrate the full equations of motion. For the latter the Jacobian is that of
@@ -400,6 +403,9 @@ def rigor_step(
     eye = np.eye(STATE_DIM)
 
     def body(v, length):
+        if fixed_delta_straight:
+            jac = fixed_delta_drift_jacobian(v, length, beta0_sq) if want_jacobian else eye
+            return fixed_delta_drift_map(v, length, beta0_sq), jac
         return rigor_body(v, curvature, length, beta0_sq, want_jacobian)
 
     def kick(v, length):
@@ -414,6 +420,8 @@ def rigor_step(
         return v3, (m3 @ mk @ m1 if want_jacobian else eye)
 
     def rhs(v):
+        if fixed_delta_straight:
+            return fixed_delta_rhs(v, field(v[IDX_X], v[IDX_Y]), beta0_sq)
         return rigor_rhs(v, curvature, field(v[IDX_X], v[IDX_Y]), beta0_sq)
 
     if method == 'symplectic1':

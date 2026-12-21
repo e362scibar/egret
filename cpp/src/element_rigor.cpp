@@ -29,6 +29,7 @@
 #include <stdexcept>
 
 #include "egret/element.hpp"
+#include "egret/fixed_delta_util.hpp"
 #include "egret/rigor_util.hpp"
 
 namespace eu = egret::util;
@@ -64,7 +65,8 @@ egret::Element::RigorStep egret::Element::rigor_thin_kick(const egret::Vector6d 
 }
 
 /**
- * @brief Exact force-free body of the canonical_rigor tracking: a drift, or a bend body for h != 0.
+ * @brief Force-free body of the canonical_rigor tracking: a drift, or a bend body for h != 0. Under
+ *        canonical_fixed_delta a straight body of a stepped element is the fixed-delta drift x += L px / P.
  * @param vec Canonical vector at the start of the body
  * @param length Length of the body [m]
  * @param beta0_sq Square of the reference velocity
@@ -77,6 +79,13 @@ egret::Element::RigorStep egret::Element::rigor_body(const egret::Vector6d &vec,
     const double curvature = rigor_curvature();
     RigorStep out;
     if (curvature == 0.0) {
+        if (rigor_fixed_delta_drift()) {
+            out.vec = eu::fixed_delta_drift_map(vec, length, beta0_sq);
+            if (want_jacobian) {
+                out.tmat = eu::fixed_delta_drift_jacobian(vec, length, beta0_sq);
+            }
+            return out;
+        }
         out.vec = eu::rigor_drift_map(vec, length, beta0_sq);
         if (want_jacobian) {
             out.tmat = eu::rigor_drift_jacobian(vec, length, beta0_sq);
@@ -93,9 +102,10 @@ egret::Element::RigorStep egret::Element::rigor_body(const egret::Vector6d &vec,
 /**
  * @brief Closed-form map of the whole element; the base class is the force-free body over the element length.
  */
-egret::Element::RigorStep egret::Element::rigor_exact_map(const egret::Vector6d &vec, const double beta0_sq,
-                                                          const bool want_jacobian) const noexcept(false) {
-    return rigor_body(vec, length_, beta0_sq, want_jacobian);
+egret::Element::RigorStep egret::Element::rigor_exact_map(const egret::Vector6d &vec, const double length,
+                                                          const double beta0_sq, const bool want_jacobian) const
+    noexcept(false) {
+    return rigor_body(vec, length, beta0_sq, want_jacobian);
 }
 
 /**
@@ -135,8 +145,13 @@ egret::Element::RigorStep egret::Element::rigor_step(const egret::Vector6d &vec,
         }
         return out;
     };
-    const auto rhs = [this, curvature, beta0_sq, &field_at](const egret::Vector6d &v) {
-        return eu::rigor_rhs(v, curvature, field_at(v), beta0_sq);
+    const bool fixed_delta_straight = curvature == 0.0 && rigor_fixed_delta_drift();
+    const auto rhs = [this, curvature, beta0_sq, fixed_delta_straight, &field_at](const egret::Vector6d &v) {
+        const eu::RigorForce force = field_at(v);
+        if (fixed_delta_straight) {
+            return eu::fixed_delta_rhs(v, force.fx, force.fy, beta0_sq);
+        }
+        return eu::rigor_rhs(v, curvature, force, beta0_sq);
     };
     switch (integration_method_) {
         case IntegrationMethod::SYMPLECTIC1: {
@@ -200,7 +215,7 @@ egret::Vector6d egret::Element::rigor_map_vector(const egret::Vector6d &vec0, co
         return rigor_thin_kick(vec0, false).vec;
     }
     if (rigor_exact_body()) {
-        return rigor_exact_map(vec0, beta0_sq, false).vec;
+        return rigor_exact_map(vec0, length_, beta0_sq, false).vec;
     }
     egret::Vector6d vec = vec0;
     const std::size_t n_step = eu::step_count(length_, ds);
@@ -226,6 +241,13 @@ egret::Matrix6Xd egret::Element::rigor_map_vector_array(const egret::Vector6d &v
         vec = rigor_thin_kick(vec0, false).vec;
     }
     out.col(0) = vec;
+    if (rigor_fixed_delta_closed_form()) {
+        // The closed form is evaluated from the entrance at every position, so no step error accumulates
+        for (const auto i : std::views::iota(Eigen::Index{1}, s_ary.size())) {
+            out.col(i) = rigor_exact_map(vec0, s_ary[i], beta0_sq, false).vec;
+        }
+        return out;
+    }
     for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
         vec = rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, false).vec;
         out.col(i + 1) = vec;
@@ -249,7 +271,7 @@ egret::Matrix6d egret::Element::rigor_local_transfer_matrix(const std::optional<
         return rigor_thin_kick(vec, true).tmat;
     }
     if (rigor_exact_body()) {
-        return rigor_exact_map(vec, beta0_sq, true).tmat;
+        return rigor_exact_map(vec, length_, beta0_sq, true).tmat;
     }
     egret::Matrix6d tmat = egret::Matrix6d::Identity();
     const std::size_t n_step = eu::step_count(length_, ds);
@@ -281,6 +303,12 @@ egret::Element::rigor_local_transfer_matrix_array(const std::optional<Coordinate
     std::vector<egret::Matrix6d> tmat_list;
     tmat_list.reserve(static_cast<std::size_t>(s_ary.size()));
     tmat_list.push_back(tmat);
+    if (rigor_fixed_delta_closed_form()) {
+        for (const auto i : std::views::iota(Eigen::Index{1}, s_ary.size())) {
+            tmat_list.push_back(rigor_exact_map(vec, s_ary[i], beta0_sq, true).tmat);
+        }
+        return std::make_tuple(tmat_list, s_ary);
+    }
     for (const auto i : std::views::iota(Eigen::Index{0}, s_ary.size() - 1)) {
         const RigorStep result = rigor_step(vec, s_ary[i + 1] - s_ary[i], beta0_sq, true);
         vec = result.vec;

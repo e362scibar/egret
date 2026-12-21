@@ -21,6 +21,7 @@
 from __future__ import annotations
 from ..base.dipole import Dipole as DipoleABC
 from .element import Element
+from .fixed_delta_util import FixedDeltaPlane, fixed_delta_jacobian, fixed_delta_map
 from .rigor_util import RigorForce
 from .coordinate import Coordinate
 from .coordinatearray import CoordinateArray
@@ -222,9 +223,35 @@ class Dipole(DipoleABC, Element):
 
     def _rigor_exact_body(self) -> bool:
         '''
-        A dipole without a quadrupole component is the exact bend body.
+        A dipole without a quadrupole component is the exact bend body; under canonical_fixed_delta a
+        combined-function dipole has a closed form as well.
         '''
-        return self._k1 == 0.0
+        return self._k1 == 0.0 or self._fixed_delta()
+
+    def _rigor_fixed_delta_closed_form(self) -> bool:
+        '''
+        A combined-function dipole uses the fixed-delta closed form under canonical_fixed_delta.
+        '''
+        return self._k1 != 0.0 and self._fixed_delta()
+
+    def _rigor_fixed_delta_drift(self) -> bool:
+        '''
+        A dipole keeps the exact drift (angle = 0) under canonical_fixed_delta.
+        '''
+        return False
+
+    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], length: float, beta0_sq: float, want_jacobian: bool) \
+            -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Exact bend body for k1 = 0, the fixed-delta closed form (Memo 2026-012) for k1 != 0.
+        '''
+        if self._k1 == 0.0:
+            return self._rigor_body(vec, length, beta0_sq, want_jacobian)
+        curvature = self._rigor_curvature()
+        plane_x = FixedDeltaPlane(stiffness=curvature * curvature + self._k1, curvature=curvature)
+        plane_y = FixedDeltaPlane(stiffness=-self._k1)
+        jac = fixed_delta_jacobian(vec, length, beta0_sq, plane_x, plane_y) if want_jacobian else np.eye(STATE_DIM)
+        return fixed_delta_map(vec, length, beta0_sq, plane_x, plane_y), jac
 
     def _rigor_field(self, x: float, y: float) -> RigorForce:
         '''

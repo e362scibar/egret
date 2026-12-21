@@ -53,8 +53,9 @@ public:
     //! Integration methods
     enum IntegrationMethod { MIDPOINT = 0, RK4 = 1, SYMPLECTIC1 = 2, SYMPLECTIC2 = 3, SYMPLECTIC4 = 4 };
 
-    //! Tracking methods: strict second-order Hamiltonian, exact (rigorous) Hamiltonian, or the geometric maps of v0.3.3
-    enum class TrackingMethod { CANONICAL2 = 0, CANONICAL_RIGOR = 1, GEOMETRIC = 2 };
+    //! Tracking methods: strict second-order Hamiltonian, exact (rigorous) Hamiltonian, the geometric maps of v0.3.3,
+    //! or the Hamiltonian expanded only in the transverse variables at a fixed momentum deviation
+    enum class TrackingMethod { CANONICAL2 = 0, CANONICAL_RIGOR = 1, GEOMETRIC = 2, CANONICAL_FIXED_DELTA = 3 };
 
     //! Electron rest energy in eV
     static constexpr double ELECTRON_REST_ENERGY_EV = 510998.95;
@@ -144,6 +145,16 @@ protected:
      */
     egret::Matrix6d to_parent_frame(const egret::Matrix6d &M, const egret::Vector6d &vec_parent_in,
                                     const egret::Vector6d &vec_local_out) const noexcept;
+
+    /// @brief Whether the tracking method is canonical_fixed_delta.
+    bool fixed_delta() const noexcept {
+        return tracking_method_ == TrackingMethod::CANONICAL_FIXED_DELTA;
+    }
+
+    /// @brief Whether the tracking runs through the rigor machinery (canonical_rigor or canonical_fixed_delta).
+    bool uses_rigor_machinery() const noexcept {
+        return tracking_method_ == TrackingMethod::CANONICAL_RIGOR || fixed_delta();
+    }
 
     /// @brief Whether the longitudinal offset ds is applied as the geometric drift x += L px / (1 + delta).
     bool offset_drift_geometric() const noexcept {
@@ -236,6 +247,17 @@ protected:
         return false;
     }
 
+    /// @brief Whether the straight body of a stepped element is the fixed-delta drift x += L px / P.
+    /// @return True under canonical_fixed_delta; Drift, Steering and Dipole override it to keep the exact drift.
+    virtual bool rigor_fixed_delta_drift() const noexcept {
+        return fixed_delta();
+    }
+
+    /// @brief Whether the element uses the fixed-delta closed form (so its array APIs evaluate it at every position).
+    virtual bool rigor_fixed_delta_closed_form() const noexcept {
+        return false;
+    }
+
     /// @brief Whether the canonical_rigor tracking method is implemented for this leaf class.
     virtual bool rigor_supported() const noexcept {
         return true;
@@ -253,9 +275,10 @@ protected:
     /// @param vec Canonical vector at the entrance
     /// @param beta0_sq Square of the reference velocity
     /// @param want_jacobian Compute the Jacobian if true
-    /// @return Final vector and Jacobian. The base class returns rigor_body() over the element length.
-    virtual RigorStep rigor_exact_map(const egret::Vector6d &vec, double beta0_sq, bool want_jacobian) const
-        noexcept(false);
+    /// @param length Length of the part of the element covered by the map [m] (the element length for a full pass)
+    /// @return Final vector and Jacobian. The base class returns rigor_body() over the given length.
+    virtual RigorStep rigor_exact_map(const egret::Vector6d &vec, double length, double beta0_sq,
+                                      bool want_jacobian) const noexcept(false);
 
     /// @brief Exact force-free body (drift, or bend body for h != 0) of the canonical_rigor tracking.
     /// @param vec Canonical vector at the start of the body

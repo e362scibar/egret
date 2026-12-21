@@ -28,6 +28,7 @@ from .envelopearray import EnvelopeArray
 from .dispersion import Dispersion
 from .dispersionarray import DispersionArray
 from .drift import Drift
+from .fixed_delta_util import FixedDeltaPlane, fixed_delta_jacobian, fixed_delta_map
 from .rigor_util import RigorForce
 from .linear_magnet_util import STATE_DIM, PlaneStrength, linear_magnet_map, rotation6
 from .geometric_util import quadrupole_dispersion, quadrupole_matrix
@@ -217,6 +218,30 @@ class Quadrupole(QuadruopoleABC, Element):
         '''
         force_x, force_y = self._steering_force()
         return PlaneStrength(k=self._k1, f=force_x), PlaneStrength(k=-self._k1, f=force_y)
+
+    def _rigor_exact_body(self) -> bool:
+        '''
+        Under canonical_fixed_delta the quadrupole has a closed-form map.
+        '''
+        return self._fixed_delta()
+
+    def _rigor_fixed_delta_closed_form(self) -> bool:
+        '''
+        The fixed-delta closed form applies at every position of the array APIs.
+        '''
+        return self._fixed_delta()
+
+    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], length: float, beta0_sq: float, want_jacobian: bool) \
+            -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
+        '''
+        Closed-form fixed-delta map over the given length (see fixed_delta_map).
+        '''
+        strength_x, strength_y = self._plane_strengths()
+        plane_x = FixedDeltaPlane(stiffness=strength_x.k, force=strength_x.f)
+        plane_y = FixedDeltaPlane(stiffness=strength_y.k, force=strength_y.f)
+        jac = (fixed_delta_jacobian(vec, length, beta0_sq, plane_x, plane_y, self._tilt) if want_jacobian
+               else np.eye(STATE_DIM))
+        return fixed_delta_map(vec, length, beta0_sq, plane_x, plane_y, self._tilt), jac
 
     def _rigor_field(self, x: float, y: float) -> RigorForce:
         '''

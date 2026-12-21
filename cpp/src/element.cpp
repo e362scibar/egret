@@ -137,7 +137,7 @@ double egret::Element::phase_slip() const noexcept(false) {
  * @throws std::runtime_error in the base class, or if the tracking method is not implemented.
  */
 egret::Vector6d egret::Element::map_vector(const egret::Vector6d &vec0, const double ds) const noexcept(false) {
-    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+    if (uses_rigor_machinery()) {
         return rigor_map_vector(vec0, ds);
     }
     if (tracking_method_ == TrackingMethod::GEOMETRIC) {
@@ -166,7 +166,7 @@ egret::Vector6d egret::Element::canonical2_map_vector(const egret::Vector6d &vec
  */
 egret::Matrix6Xd egret::Element::map_vector_array(const egret::Vector6d &vec0, const double ds,
                                                   const bool endpoint) const noexcept(false) {
-    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+    if (uses_rigor_machinery()) {
         return rigor_map_vector_array(vec0, ds, endpoint);
     }
     if (tracking_method_ == TrackingMethod::GEOMETRIC) {
@@ -287,7 +287,7 @@ egret::Matrix6d egret::Element::transfer_matrix(const std::optional<Coordinate> 
  */
 egret::Matrix6d egret::Element::local_transfer_matrix(const std::optional<Coordinate> &cood_local,
                                                       const double ds) const noexcept(false) {
-    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+    if (uses_rigor_machinery()) {
         return rigor_local_transfer_matrix(cood_local, ds);
     }
     if (tracking_method_ == TrackingMethod::GEOMETRIC) {
@@ -312,7 +312,7 @@ egret::Matrix6d egret::Element::canonical2_local_transfer_matrix(const std::opti
 std::tuple<std::vector<egret::Matrix6d>, Eigen::ArrayXd>
 egret::Element::local_transfer_matrix_array(const std::optional<Coordinate> &cood_local, const double ds,
                                             const bool endpoint) const noexcept(false) {
-    if (tracking_method_ == TrackingMethod::CANONICAL_RIGOR) {
+    if (uses_rigor_machinery()) {
         return rigor_local_transfer_matrix_array(cood_local, ds, endpoint);
     }
     if (tracking_method_ == TrackingMethod::GEOMETRIC) {

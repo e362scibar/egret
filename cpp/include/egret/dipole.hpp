@@ -223,8 +223,22 @@ public:
 
     /// @brief A dipole without a quadrupole component is the exact bend body.
     bool rigor_exact_body() const noexcept override {
-        return k1_ == 0.0;
+        return k1_ == 0.0 || fixed_delta();
     }
+
+    /// @brief A combined-function dipole uses the fixed-delta closed form under canonical_fixed_delta.
+    bool rigor_fixed_delta_closed_form() const noexcept override {
+        return k1_ != 0.0 && fixed_delta();
+    }
+
+    /// @brief A dipole keeps the exact drift (angle = 0) under canonical_fixed_delta.
+    bool rigor_fixed_delta_drift() const noexcept override {
+        return false;
+    }
+
+    /// @brief Exact bend body for k1 = 0, the fixed-delta closed form (Memo 2026-012) for k1 != 0.
+    RigorStep rigor_exact_map(const egret::Vector6d &vec, double length, double beta0_sq, bool want_jacobian) const
+        noexcept(false) override;
 
     /// @brief Quadrupole component force (-k1 x, k1 y) of the combined-function dipole, in the element frame.
     egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;

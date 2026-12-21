@@ -9,6 +9,18 @@ history and tags; commit hashes are given in parentheses.
 
 ## [Unreleased]
 
+### Added
+
+- New tracking method `canonical_fixed_delta` (`Element.tracking_method = "canonical_fixed_delta"`): the Hamiltonian is
+  expanded only in the transverse variables with the momentum deviation as a constant parameter (dynamics_notes
+  Memo 2026-012), so the focusing strength becomes `k / P` and `x' = px / P`. `Quadrupole` (with tilt and steering coil
+  kicks) and `Dipole` with `k1 != 0` have one-shot closed-form maps with the exact Jacobian (`fixed_delta_map`,
+  `fixed_delta_jacobian`), independent of `ds` and of the integration method; the quadratic path-length term is
+  integrated analytically, so the 6D map is symplectic. `Drift`, `Steering` and `Dipole` with `k1 == 0` keep the
+  `canonical_rigor` maps. `Sextupole`, `Octupole` and `NonlinearMultipole` are stepped with the fixed-delta drift
+  (`midpoint`/`rk4` use the fixed-delta equations of motion). The `*_array` APIs of the closed-form elements evaluate
+  the closed form at every position.
+
 ### Changed
 
 - `canonical_rigor`: `Drift` and a `Dipole` without a quadrupole component (`k1 == 0`) are the exact force-free body,

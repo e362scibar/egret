@@ -144,15 +144,21 @@ class Steering(SteeringABC, Element):
         '''
         return True
 
-    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], beta0_sq: float, want_jacobian: bool) \
+    def _rigor_fixed_delta_drift(self) -> bool:
+        '''
+        A steering magnet keeps the exact drift under canonical_fixed_delta.
+        '''
+        return False
+
+    def _rigor_exact_map(self, vec: npt.NDArray[np.floating], length: float, beta0_sq: float, want_jacobian: bool) \
             -> Tuple[npt.NDArray[np.floating], npt.NDArray[np.floating]]:
         '''
-        Closed-form map over the whole magnet (see rigor_steering_map).
+        Closed-form map over the given length (see rigor_steering_map).
         '''
         kick_x, kick_y = self._tilted_kick()
         fx, fy = kick_x / self._length, kick_y / self._length
-        jac = rigor_steering_jacobian(vec, fx, fy, self._length, beta0_sq) if want_jacobian else np.eye(STATE_DIM)
-        return rigor_steering_map(vec, fx, fy, self._length, beta0_sq), jac
+        jac = rigor_steering_jacobian(vec, fx, fy, length, beta0_sq) if want_jacobian else np.eye(STATE_DIM)
+        return rigor_steering_map(vec, fx, fy, length, beta0_sq), jac
 
     def _rigor_acts_on_zero_length(self) -> bool:
         '''

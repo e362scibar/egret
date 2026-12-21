@@ -230,7 +230,8 @@ PYBIND11_MODULE(cppegret, m) {
     py::enum_<egret::Element::TrackingMethod>(m, "TrackingMethod")
         .value("CANONICAL2", egret::Element::TrackingMethod::CANONICAL2)
         .value("CANONICAL_RIGOR", egret::Element::TrackingMethod::CANONICAL_RIGOR)
-        .value("GEOMETRIC", egret::Element::TrackingMethod::GEOMETRIC);
+        .value("GEOMETRIC", egret::Element::TrackingMethod::GEOMETRIC)
+        .value("CANONICAL_FIXED_DELTA", egret::Element::TrackingMethod::CANONICAL_FIXED_DELTA);
 
     py::class_<egret::BaseArray, egret::PyBaseArray, py::smart_holder>(m, "BaseArray")
         .def(py::init<const Eigen::ArrayXd &>(), py::arg("s_array"))

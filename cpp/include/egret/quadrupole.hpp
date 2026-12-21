@@ -276,6 +276,20 @@ public:
     /// @brief Quadrupole force with the constant steering force, in the element frame.
     egret::util::RigorForce rigor_field(double x, double y) const noexcept(false) override;
 
+    /// @brief Under canonical_fixed_delta the quadrupole has a closed-form map.
+    bool rigor_exact_body() const noexcept override {
+        return fixed_delta();
+    }
+
+    /// @brief The fixed-delta closed form applies at every position of the array APIs.
+    bool rigor_fixed_delta_closed_form() const noexcept override {
+        return fixed_delta();
+    }
+
+    /// @brief Closed-form fixed-delta map over the given length (see util::fixed_delta_map).
+    RigorStep rigor_exact_map(const egret::Vector6d &vec, double length, double beta0_sq, bool want_jacobian) const
+        noexcept(false) override;
+
     /**
      * @brief Canonical map array along the quadrupole.
      * @param vec0 Initial canonical vector
